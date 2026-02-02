@@ -1,0 +1,70 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+.venv/
+venv/
+ENV/
+env/
+.env
+
+# Databricks
+.databricks/
+.databrickscfg
+*.databricks
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Databricks Asset Bundles
+.bundle/
+.databricks/
+
+# Logs
+*.log
+
+# Databricks Connect
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Checkpoints (if testing locally)
+/checkpoints/
+
+# Temporary files
+*.tmp
+*.bak
+*.cache
+
+# Coverage
+.coverage
+htmlcov/
+.pytest_cache/

@@ -1,0 +1,27 @@
+# Databricks Connect
+# Install this first - it handles all Spark dependencies
+# Match version to your Databricks Runtime (DBR)
+#
+# DBR 15.4 LTS → databricks-connect==15.4.*
+# DBR 17.3 LTS → databricks-connect==17.3.*
+databricks-connect==15.4.*
+
+# Synthetic Data Generation
+dbldatagen>=0.3.0
+
+# Optional: Development tools
+ipykernel>=6.0.0  # For Jupyter notebook support in VSCode/Cursor
+black>=24.0.0     # Code formatting
+ruff>=0.1.0       # Linting
+pytest>=8.0.0     # Testing
+
+# Note: databricks-connect automatically installs:
+# - pyspark (matching DBR version)
+# - delta-spark (matching DBR version)
+# - pandas
+# - numpy
+# - pyarrow
+# - grpcio
+# - py4j
+#
+# Do NOT install these separately to avoid version conflicts!

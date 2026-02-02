@@ -1,0 +1,153 @@
+# Databricks Asset Bundle - Part 2: SDP Deployment
+#
+# This file defines how to deploy the orders SDP pipeline to Databricks.
+#
+# Deploy with:
+#   databricks bundle deploy --target dev
+#   databricks bundle run orders_dlt
+#
+# Learn more: https://docs.databricks.com/dev-tools/bundles/
+
+bundle:
+  name: orders_sdp_pipeline
+
+# Include common configurations
+include:
+  - resources/*.yml
+
+# Variables (can be overridden per target)
+variables:
+  landing_path:
+    description: "Path to landing zone with source data"
+    default: "/Volumes/${workspace.current_user.userName}/default/landing/orders"
+  
+  catalog:
+    description: "Unity Catalog name"
+    default: "main"
+  
+  schema:
+    description: "Schema name"
+    default: "default"
+
+# Workspace settings
+workspace:
+  # Host is read from ~/.databrickscfg DEFAULT profile
+  # Or set explicitly: host: https://your-workspace.databricks.com
+  root_path: "~/.bundle/${bundle.name}/${bundle.target}"
+
+# Pipeline resources
+resources:
+  pipelines:
+    orders_dlt:
+      name: "Orders CDC Pipeline (${bundle.target})"
+      
+      # Target location for Delta tables
+      target: "${var.catalog}.${var.schema}"
+      
+      # Pipeline compute configuration
+      clusters:
+        - label: "default"
+          autoscale:
+            min_workers: 1
+            max_workers: 5
+            mode: ENHANCED
+      
+      # Pipeline libraries (your code!)
+      libraries:
+        - notebook:
+            path: ./orders_sdp_pipeline.py
+      
+      # Pipeline configuration (passed to spark.conf)
+      configuration:
+        landing_path: "${var.landing_path}"
+        bundle.target: "${bundle.target}"
+      
+      # Development mode settings
+      development: true
+      
+      # Channel (current = stable, preview = latest features)
+      channel: "current"
+      
+      # Edition (core, pro, advanced)
+      edition: "advanced"
+      
+      # Notifications (optional)
+      notifications:
+        - email_recipients:
+            - "${workspace.current_user.userName}@databricks.com"
+          alerts:
+            - "on-update-failure"
+            - "on-update-fatal-failure"
+      
+      # Permissions (optional)
+      permissions:
+        - level: "CAN_VIEW"
+          group_name: "users"
+
+# Deployment targets
+targets:
+  # Development target (default)
+  dev:
+    mode: development
+    default: true
+    workspace:
+      # Uses profile from ~/.databrickscfg
+      profile: DEFAULT
+    variables:
+      landing_path: "/Volumes/main/default/landing/orders"
+      catalog: "main"
+      schema: "default"
+  
+  # Staging target (optional)
+  staging:
+    mode: production
+    workspace:
+      # host: https://staging-workspace.databricks.com
+      profile: STAGING
+    variables:
+      landing_path: "/Volumes/main/staging/landing/orders"
+      catalog: "main"
+      schema: "staging"
+    resources:
+      pipelines:
+        orders_dlt:
+          development: false
+          continuous: false
+          # Schedule: Run every hour
+          # schedule:
+          #   quartz_cron_expression: "0 0 * * * ?"
+          #   timezone_id: "UTC"
+  
+  # Production target (optional)
+  prod:
+    mode: production
+    workspace:
+      # host: https://prod-workspace.databricks.com
+      profile: PRODUCTION
+    variables:
+      landing_path: "/Volumes/main/prod/landing/orders"
+      catalog: "main_prod"
+      schema: "orders"
+    resources:
+      pipelines:
+        orders_dlt:
+          development: false
+          continuous: true  # Always-on streaming
+          notifications:
+            - email_recipients:
+                - "data-eng-team@company.com"
+              alerts:
+                - "on-update-failure"
+                - "on-update-fatal-failure"
+          permissions:
+            - level: "CAN_VIEW"
+              group_name: "all-users"
+            - level: "CAN_MANAGE"
+              group_name: "data-eng-team"
+
+# Artifacts (optional - for uploading additional files)
+# artifacts:
+#   default:
+#     files:
+#       - source: ../part1_autoloader/helpers
+#         path: helpers/
