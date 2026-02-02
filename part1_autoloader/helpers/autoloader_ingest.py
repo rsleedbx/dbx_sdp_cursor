@@ -137,6 +137,9 @@ def validate_ingestion(
     """
     Validate that ingestion completed successfully.
     
+    **Handles reruns gracefully**: Target table can have MORE rows than source
+    if the notebook has been run multiple times (append mode). This is expected!
+    
     Args:
         spark: SparkSession
         source_df: Original source DataFrame (before ingestion)
@@ -149,6 +152,8 @@ def validate_ingestion(
         >>> df_source = generate_orders(spark, rows=1000)
         >>> df_target = ingest_with_autoloader(...)
         >>> is_valid = validate_ingestion(spark, df_source, "main.default.orders_bronze")
+        >>> # On first run: validates 1000 == 1000 ✅
+        >>> # On second run: validates 2000 >= 1000 ✅ (accumulated data)
     """
     print(f"\n🔍 Validating ingestion: {target_table}")
     
@@ -157,14 +162,25 @@ def validate_ingestion(
     source_count = source_df.count()
     target_count = target_df.count()
     
-    print(f"   Source rows: {source_count:,}")
-    print(f"   Target rows: {target_count:,}")
+    print(f"   Source rows (this run): {source_count:,}")
+    print(f"   Target rows (total):    {target_count:,}")
     
-    if source_count != target_count:
-        print(f"   ❌ Row count mismatch!")
+    # Validate row counts (allow for reruns with append mode)
+    if target_count < source_count:
+        print(f"   ❌ Target has fewer rows than source!")
+        print(f"   💡 Tip: This shouldn't happen. Check if table was cleared.")
         return False
-    
-    print(f"   ✅ Row counts match!")
+    elif target_count > source_count:
+        # This is EXPECTED for reruns
+        additional_rows = target_count - source_count
+        estimated_runs = target_count // source_count
+        print(f"   ✅ Validation passed (rerun detected)")
+        print(f"   📊 Total accumulated rows: {target_count:,}")
+        print(f"   📊 Estimated previous data: {additional_rows:,} rows (~{estimated_runs-1} previous runs)")
+        print(f"   💡 Tip: To reset, run 'DROP TABLE {target_table}' and restart")
+    else:
+        # Exact match (first run)
+        print(f"   ✅ Row counts match (first run)")
     
     # Validate schema (target should have at least source columns)
     source_cols = set(source_df.columns)

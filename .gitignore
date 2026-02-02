@@ -68,3 +68,5 @@ derby.log
 .coverage
 htmlcov/
 .pytest_cache/
+
+.databricks

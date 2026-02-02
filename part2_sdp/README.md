@@ -1,14 +1,27 @@
-# Part 2: From Autoloader to SDP Deployment
+# Part 2: Production Deployment with SDP
 
-> **Same logic, production-ready deployment**
+> **Deploy tested logic to production with confidence**
+
+**📚 Part 2 of 4** in the AI-Assisted Databricks Development series
+
+- [← Back to Overview](../README.md) - See all 4 parts and architectural patterns
+- [← Part 1: Local Development](../part1_autoloader/README.md) - Test logic locally first
+- [Part 3: Patterns](../README.md#part-3-patterns-for-ai-assisted-development) - Architectural best practices
+- [Part 4: Tips & Tricks →](../PART4_TIPS_AND_TRICKS.md) - Git workflows & notebook editing
 
 ---
 
-## 🎯 Goal
+## 🎯 What You'll Do in Part 2
 
-Take the pipeline you debugged in Part 1 and deploy it as a production Spark Declarative Pipeline (SDP / Delta Live Tables).
+In Part 1, you tested Bronze → Silver → Gold transformations locally. Now you'll:
+- ✅ **Import the SAME helper modules** you tested in Part 1
+- ✅ **Wrap them in `@dlt.table` decorators** (that's it!)
+- ✅ **Deploy with Databricks Asset Bundles** (one command)
+- ✅ **Monitor with built-in DLT observability** (automatic)
 
-**Key Insight**: The hard work is done! You debugged locally with AI assistance. Now it's "just a deployment change."
+**Key Insight**: The hard work is done! You tested all business logic in Part 1 with AI assistance. Part 2 is just a deployment wrapper.
+
+**Zero Code Duplication**: The helper modules (`silver_transformations.py`, `gold_aggregations.py`) are imported by BOTH Part 1 and Part 2. You're deploying the exact code you tested locally.
 
 ---
 
@@ -106,26 +119,111 @@ def orders_gold_summary():
 
 ### 2. Configure Databricks Asset Bundle
 
-The `databricks.yml` file defines your pipeline deployment:
+The `databricks.yml` file defines your pipeline deployment and passes configuration to your Python code.
 
+#### Configuration Flow: databricks.yml → Python Code
+
+**Step 1: Define Variables** (`databricks.yml` Lines 28-45)
 ```yaml
-bundle:
-  name: orders_sdp_pipeline
+variables:
+  user_schema:
+    description: "User-specific schema (e.g., robert_lee_dbx_sdp_cursor)"
+    default: "default"
+  
+  landing_path:
+    description: "Path to landing zone"
+    default: "/Volumes/main/${var.user_schema}/landing/orders"
+  
+  checkpoint_path:
+    description: "Path for Autoloader checkpoints"
+    default: "/Volumes/main/${var.user_schema}/checkpoints/orders"
+```
 
+**Step 2: Pass to Pipeline** (`databricks.yml` Lines 83-89)
+```yaml
 resources:
   pipelines:
-    orders_dlt:
-      name: "Orders CDC Pipeline (Dev)"
-      target: "main.default"
+    orders_pipeline:
+      name: "Orders Pipeline (${bundle.target})"
+      target: "${var.catalog}.${var.user_schema}"
+      
+      # ⚡ Serverless compute (no cluster config needed!)
+      serverless: true
+      
       libraries:
         - notebook:
             path: ./orders_sdp_pipeline.py
+      
+      # Configuration passed to spark.conf
       configuration:
-        landing_path: "/Volumes/main/default/landing/orders"
-      development: true
+        landing_path: "${var.landing_path}"
+        checkpoint_path: "${var.checkpoint_path}"  # ← Key for Autoloader!
+        user_schema: "${var.user_schema}"
 ```
 
-### 3. Deploy Pipeline
+**Step 3: Read in Python Code** (`orders_sdp_pipeline.py` Lines 90-115)
+```python
+@dlt.table(name="orders_bronze")
+def orders_bronze():
+    # Configuration is available via spark.conf.get()
+    landing_path = spark.conf.get(
+        "landing_path",
+        "/Volumes/main/default/landing/orders"  # Fallback
+    )
+    
+    checkpoint_path = spark.conf.get(
+        "checkpoint_path", 
+        "/Volumes/main/default/checkpoints/orders"  # Fallback
+    )
+    
+    return (
+        spark.readStream
+        .format("cloudFiles")
+        .option("cloudFiles.schemaLocation", f"{checkpoint_path}_schema")
+        .load(landing_path)
+    )
+```
+
+#### Why This Matters
+
+✅ **User Isolation**: Each developer has their own schema (same as Part 1)
+✅ **Environment Separation**: Different paths for dev/staging/prod
+✅ **Configuration in One Place**: Change `databricks.yml`, applies everywhere
+✅ **Type-Safe**: Defaults prevent runtime errors
+✅ **Matches Part 1**: Same schema names and paths
+
+#### Setting Your User Schema
+
+Edit `databricks.yml` Lines 128-137 to match your Part 1 schema:
+
+```yaml
+targets:
+  dev:
+    variables:
+      user_schema: "robert_lee_dbx_sdp_cursor"  # ← Your schema from Part 1!
+      landing_path: "/Volumes/main/${var.user_schema}/landing/orders"
+      checkpoint_path: "/Volumes/main/${var.user_schema}/checkpoints/orders"
+```
+
+💡 **Tip**: Get your schema name from Part 1 Cell 4 output and paste it here!
+
+### 3. Verify Configuration
+
+Before deploying, check your configuration is correct:
+
+```bash
+# Validate bundle configuration
+databricks bundle validate --target dev
+
+# Output should show:
+#   ✅ Configuration is valid
+#   ✅ Variables resolved:
+#       user_schema: robert_lee_dbx_sdp_cursor
+#       landing_path: /Volumes/main/robert_lee_dbx_sdp_cursor/landing/orders
+#       checkpoint_path: /Volumes/main/robert_lee_dbx_sdp_cursor/checkpoints/orders
+```
+
+### 4. Deploy Pipeline
 
 ```bash
 cd part2_sdp
@@ -135,24 +233,41 @@ databricks bundle deploy --target dev
 
 # Output:
 #   ✅ Uploaded orders_sdp_pipeline.py
-#   ✅ Created pipeline: orders_dlt
+#   ✅ Created pipeline: orders_pipeline
 #   ✅ Pipeline ID: abc123-def456
 ```
 
-### 4. Run Pipeline
+### 5. Run Pipeline
 
 ```bash
 # Start pipeline run
-databricks bundle run orders_dlt
+databricks bundle run orders_pipeline --target dev
 
 # Or run from UI:
 # 1. Go to Databricks workspace
-# 2. Workflows → Delta Live Tables
-# 3. Find "Orders CDC Pipeline (Dev)"
+# 2. Workflows → Workflows (or Delta Live Tables)
+# 3. Find "Orders Medallion Pipeline (dev)"
 # 4. Click "Start"
 ```
 
-### 5. Monitor Pipeline
+### 6. Verify Configuration in UI
+
+After deployment, verify your configuration was applied:
+
+1. Open **Databricks workspace**
+2. Go to **Workflows** → **orders_pipeline**
+3. Click **Settings** tab
+4. Check **Configuration** section:
+   ```
+   checkpoint_path: /Volumes/main/robert_lee_dbx_sdp_cursor/checkpoints/orders
+   landing_path: /Volumes/main/robert_lee_dbx_sdp_cursor/landing/orders
+   user_schema: robert_lee_dbx_sdp_cursor
+   ```
+
+✅ If you see your user-specific paths, configuration is working!
+❌ If you see "default", update `databricks.yml` and redeploy.
+
+### 7. Monitor Pipeline
 
 In Databricks UI:
 - **Graph View**: See Bronze → Silver → Gold flow
@@ -174,6 +289,114 @@ In Databricks UI:
 | **Monitoring** | Print statements | DLT UI + metrics |
 | **Cost** | Serverless compute | Pipeline compute |
 | **Best For** | 🚀 Iteration & debug | 🏭 Production |
+
+---
+
+## ⚙️ Configuration Deep Dive
+
+### How spark.conf.get() Works
+
+The configuration flow uses Databricks Asset Bundles variable substitution:
+
+```
+databricks.yml                →    Databricks Runtime    →    Python Code
+──────────────                     ──────────────              ───────────
+
+variables:
+  checkpoint_path: "/Volumes/..."
+            ↓
+configuration:
+  checkpoint_path: "${var.checkpoint_path}"  # Resolved at deploy time
+            ↓
+spark.conf.set("checkpoint_path", "/Volumes/...")  # Set by Databricks
+            ↓
+spark.conf.get("checkpoint_path")  # Read in Python code
+```
+
+### Variable Substitution Patterns
+
+| Pattern | Example | Result |
+|---------|---------|--------|
+| `${var.name}` | `${var.user_schema}` | Your variable value |
+| `${bundle.target}` | `${bundle.target}` | "dev", "staging", or "prod" |
+| `${workspace.current_user.userName}` | Email/username | Your Databricks username |
+
+### Per-Environment Configuration
+
+Override variables per target for different environments:
+
+```yaml
+targets:
+  # Development (your personal schema)
+  dev:
+    variables:
+      user_schema: "robert_lee_dbx_sdp_cursor"
+  
+  # Staging (shared schema)
+  staging:
+    variables:
+      user_schema: "staging"
+  
+  # Production (dedicated schema)
+  prod:
+    variables:
+      user_schema: "orders"
+```
+
+Deploy to different environments:
+```bash
+databricks bundle deploy --target dev      # Uses dev.variables
+databricks bundle deploy --target staging  # Uses staging.variables
+databricks bundle deploy --target prod     # Uses prod.variables
+```
+
+### Common Configuration Issues
+
+**Issue**: `checkpoint_path` returns default value in Python
+
+**Cause**: Not passed in `configuration` section
+
+**Fix**: Add to `databricks.yml`:
+```yaml
+configuration:
+  checkpoint_path: "${var.checkpoint_path}"  # ← Must be here!
+```
+
+**Issue**: Variables not substituting
+
+**Cause**: Wrong syntax
+
+**Fix**: Use correct pattern:
+- ✅ `${var.user_schema}` (correct)
+- ❌ `$user_schema` (wrong)
+- ❌ `${user_schema}` (wrong - missing `var.`)
+
+**Issue**: Different schema in Part 1 vs Part 2
+
+**Cause**: `user_schema` doesn't match Part 1
+
+**Fix**: 
+1. Check Part 1 Cell 4 output: `schema_name = "robert_lee_dbx_sdp_cursor"`
+2. Set in `databricks.yml`: `user_schema: "robert_lee_dbx_sdp_cursor"`
+3. Redeploy: `databricks bundle deploy --target dev`
+
+### Debugging Configuration
+
+Check what values are being used:
+
+```bash
+# 1. Validate configuration
+databricks bundle validate --target dev
+
+# 2. Check deployed configuration in UI
+# Workflows → orders_pipeline → Settings → Configuration
+
+# 3. Add debug logging in Python code
+print(f"Landing path: {spark.conf.get('landing_path')}")
+print(f"Checkpoint path: {spark.conf.get('checkpoint_path')}")
+```
+
+📚 **For complete details**: See [`CONFIGURATION_FLOW.md`](./CONFIGURATION_FLOW.md)
 
 ---
 
@@ -291,54 +514,227 @@ When ready for production:
 
 ---
 
-## 💡 Advanced: Reusing Part 1 Helpers in SDP
+## 💡 Core Pattern: Shared Helper Modules
 
-You can even import your Part 1 helper modules in SDP:
+**🎯 THE KEY INSIGHT: Part 1 and Part 2 share the SAME business logic code!**
+
+This project uses helper modules that are imported by BOTH:
+- Part 1 (local testing in `orders_pipeline.ipynb`)
+- Part 2 (production DLT in `orders_sdp_pipeline.py`)
+
+### Shared Modules
 
 ```python
-# orders_sdp_pipeline.py
-import dlt
-import sys
-sys.path.append("../part1_autoloader")
+# helpers/silver_transformations.py
+def apply_silver_transformations(df: DataFrame) -> DataFrame:
+    """Data quality + enrichment - used in BOTH Part 1 and Part 2!"""
+    return df.filter(...).withColumn(...)
 
-from helpers.data_generator import generate_orders
+# helpers/gold_aggregations.py  
+def create_daily_summary(df_silver: DataFrame) -> DataFrame:
+    """Daily aggregations - used in BOTH Part 1 and Part 2!"""
+    return df_silver.groupBy(...).agg(...)
 
-@dlt.table(name="synthetic_test_data")
-def synthetic_test_data():
-    # Reuse data generator in SDP for testing!
-    df = generate_orders(spark, rows=1000, seed=42)
-    return df
+def create_customer_summary(df_silver: DataFrame) -> DataFrame:
+    """Customer-level aggregations - used in BOTH Part 1 and Part 2!"""
+    return df_customer_agg.join(df_favorite, ...)
+
+def create_pipeline_metrics(df_silver: DataFrame, window_duration: str) -> DataFrame:
+    """Pipeline monitoring metrics - used in BOTH Part 1 and Part 2!"""
+    return df_silver.groupBy(F.window(...)).agg(...)
 ```
 
-**Why this works**: Both Part 1 and Part 2 use the same pattern (passing `spark`).
+### How It's Used
+
+**Part 1 (Local Testing):**
+```python
+# orders_pipeline.ipynb
+from helpers.silver_transformations import apply_silver_transformations
+from helpers.gold_aggregations import create_daily_summary, create_customer_summary, create_pipeline_metrics
+
+# Cell 9: Silver transformations
+df_silver = apply_silver_transformations(df_bronze)  # ← Test production code!
+
+# Cell 11: Gold aggregations
+df_gold_summary = create_daily_summary(df_silver)
+df_gold_customer = create_customer_summary(df_silver)
+
+# Cell 11a: Monitoring metrics
+df_metrics = create_pipeline_metrics(df_silver, window_duration="1 hour")
+```
+
+**Part 2 (Production DLT):**
+```python
+# orders_sdp_pipeline.py
+from helpers.silver_transformations import apply_silver_transformations
+from helpers.gold_aggregations import create_daily_summary, create_customer_summary, create_pipeline_metrics
+
+@dlt.table(name="orders_silver")
+@dlt.expect_or_drop("valid_order_id", "order_id IS NOT NULL AND order_id >= 100000")
+def orders_silver():
+    return apply_silver_transformations(dlt.read_stream("orders_bronze"))  # ← Same function!
+
+@dlt.table(name="orders_gold_summary")
+def orders_gold_summary():
+    return create_daily_summary(dlt.read("orders_silver"))  # ← Same function!
+
+@dlt.table(name="orders_gold_customer_summary")
+def orders_gold_customer_summary():
+    return create_customer_summary(dlt.read("orders_silver"))  # ← Same function!
+
+@dlt.table(name="orders_pipeline_metrics")
+def orders_pipeline_metrics():
+    return create_pipeline_metrics(dlt.read("orders_silver"), "1 hour")  # ← Same function!
+```
+
+### Why This Is Powerful
+
+✅ **Zero Duplication**: Business logic written once
+✅ **Test Production Code**: Part 1 tests the EXACT code that runs in Part 2
+✅ **Single Source of Truth**: Change logic in one place
+✅ **AI Can Help**: Cursor can edit .py files in Part 1
+✅ **Fast Iteration**: Test locally → deploy when ready
+✅ **Easy Maintenance**: Update business rules without touching both files
+
+### The Complete Picture
+
+```
+helpers/
+├── silver_transformations.py     ← 1 function: Silver layer transformations
+├── gold_aggregations.py          ← 3 functions: Daily, Customer, Metrics
+      ↓                                 ↓
+      Used by Part 1           AND      Used by Part 2
+      ↓                                 ↓
+orders_pipeline.ipynb                  orders_sdp_pipeline.py
+(15 cells, test locally)               (5 @dlt.table decorators)
+(AI can help debug)                    (Deploy to production)
+
+Tables created:
+  🥉 orders_bronze
+  🥈 orders_silver (uses apply_silver_transformations)
+  🥇 orders_gold_summary (uses create_daily_summary)
+  🥇 orders_gold_customer_summary (uses create_customer_summary)
+  📊 orders_pipeline_metrics (uses create_pipeline_metrics)
+```
 
 ---
 
-## 🎉 Summary
+## 🎉 Part 2 Complete!
 
-**Part 1**: Developed and debugged locally with AI assistance
-- ✅ Fast feedback loop
-- ✅ Full IDE debugging
-- ✅ AI could see and fix errors
+**Congratulations!** You've successfully:
+- ✅ Deployed tested logic to production DLT pipeline
+- ✅ Used shared helper modules (zero code duplication)
+- ✅ Configured user-specific schemas via `databricks.yml`
+- ✅ Set up automatic data quality monitoring
+- ✅ Created a production-ready medallion architecture
 
-**Part 2**: Deployed same logic to production with confidence
-- ✅ Medallion architecture (Bronze → Silver → Gold)
-- ✅ Built-in data quality checks
-- ✅ Automatic orchestration and monitoring
-- ✅ "Just a deployment change"
+### 📊 What You've Deployed
 
-**The Winning Pattern**: Debug locally, deploy to cloud! 🚀
+| Layer | Table | Source | Status |
+|-------|-------|--------|--------|
+| 🥉 Bronze | `orders_bronze` | `helpers/autoloader_ingest.py` | ✅ Deployed |
+| 🥈 Silver | `orders_silver` | `helpers/silver_transformations.py` | ✅ Deployed |
+| 🥇 Gold | `orders_gold_summary` | `helpers/gold_aggregations.py` | ✅ Deployed |
+| 🥇 Gold | `orders_gold_customer_summary` | `helpers/gold_aggregations.py` | ✅ Deployed |
+| 📊 Metrics | `orders_pipeline_metrics` | `helpers/gold_aggregations.py` | ✅ Deployed |
 
----
-
-## 🤝 Next Steps
-
-1. **Customize** the pipeline for your use case
-2. **Add more layers**: Bronze → Silver → Gold → Platinum
-3. **Add monitoring**: Alerting on data quality failures
-4. **Automate**: CI/CD pipeline for deployments
-5. **Scale**: Increase data volume, add more tables
+**Key Achievement**: Your production DLT pipeline uses the EXACT same code you tested in Part 1. Any changes to helper modules automatically apply to both testing and production.
 
 ---
 
-**Questions?** Check the [main README](../README.md) or [Part 1 documentation](../part1_autoloader/README.md).
+## 🏗️ The Complete Pattern
+
+### Part 1 + Part 2 Working Together
+
+```
+helpers/                                    Used by both parts
+├── silver_transformations.py              ↓              ↓
+├── gold_aggregations.py           Part 1 Testing   Part 2 Production
+                                         ↓              ↓
+                              orders_pipeline.ipynb  orders_sdp_pipeline.py
+                              (15 cells, local)      (5 @dlt.table decorators)
+                                         ↓              ↓
+                              Test with AI help      Deploy with confidence
+```
+
+**The Winning Pattern**: 
+1. **Part 1**: Write logic in helpers → Test locally → AI helps debug
+2. **Part 2**: Import same helpers → Wrap in @dlt.table → Deploy
+3. **Result**: Production code that's been thoroughly tested!
+
+---
+
+## 🚀 Next Steps
+
+### 1. **Understand the Architectural Patterns**
+
+**[→ Read Part 3: Patterns for AI-Assisted Development](../README.md#part-3-patterns-for-ai-assisted-development)**
+
+Learn the principles behind this workflow:
+- Single source of truth
+- Test-then-deploy workflow
+- Thin notebooks, fat modules
+- Configuration management
+- Helper module organization
+
+**For AI Agents**: Point your AI to Part 3 to learn the coding standards for this repository.
+
+---
+
+### 2. **Customize for Your Use Case**
+
+Now that you understand the pattern, adapt it:
+- ✅ **Add new transformations**: Create functions in `helpers/`, test in Part 1, auto-works in Part 2
+- ✅ **Add more tables**: Add `@dlt.table` decorators that call helper functions
+- ✅ **Add environments**: Update `databricks.yml` targets for staging/prod
+- ✅ **Add monitoring**: Extend `create_pipeline_metrics()` with custom metrics
+- ✅ **Add CI/CD**: Automate `databricks bundle deploy` in your CI pipeline
+
+---
+
+### 3. **Scale Your Workflow**
+
+This pattern scales to larger projects:
+- Multiple notebooks for different data sources (each < 20 cells)
+- Shared `helpers/` library across all notebooks
+- Centralized configuration in `databricks.yml`
+- Separate DLT pipelines per data domain
+- All using the same test-then-deploy workflow
+
+---
+
+### 4. **Share with Your Team**
+
+**To onboard new team members:**
+
+1. Point them to the [main README](../README.md)
+2. Have them complete [Part 1](../part1_autoloader/README.md)
+3. Have them deploy [Part 2](./README.md)
+4. Reference [Part 3](../README.md#part-3-patterns-for-ai-assisted-development) for standards
+
+**To instruct AI agents:**
+> "Follow the patterns in https://github.com/rsleedbx/dbx_sdp_cursor for Databricks development. Use Part 3 for coding standards."
+
+---
+
+## 📚 Series Navigation
+
+- [← Part 1: Local Development](../part1_autoloader/README.md) - Test Bronze → Silver → Gold locally
+- **Part 2: You're here!** - Deploy to production DLT
+- [Part 3: Patterns](../README.md#part-3-patterns-for-ai-assisted-development) - Architectural best practices
+- [Part 4: Tips & Tricks →](../PART4_TIPS_AND_TRICKS.md) - Git workflows & notebook editing
+- [← Back to Overview](../README.md) - See the complete 4-part series
+
+---
+
+## 🤝 Contributing
+
+Found this pattern useful? Consider:
+- ⭐ Star the repo
+- 🔄 Fork and adapt for your needs
+- 📝 Share your learnings and improvements
+- 🐛 Submit issues for any problems found
+
+---
+
+**Questions?** Check the [main README](../README.md), [Part 1 documentation](../part1_autoloader/README.md), or the [Configuration Deep Dive](#⚙️-configuration-deep-dive) section above.

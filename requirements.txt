@@ -1,13 +1,7 @@
-# Databricks Connect
-# Install this first - it handles all Spark dependencies
-# Match version to your Databricks Runtime (DBR)
-#
-# DBR 15.4 LTS → databricks-connect==15.4.*
-# DBR 17.3 LTS → databricks-connect==17.3.*
-databricks-connect==15.4.*
-
 # Synthetic Data Generation
 dbldatagen>=0.3.0
+jmespath>=1.0.0  # Required dependency for dbldatagen
+pyparsing>=3.0.0  # Required dependency for dbldatagen
 
 # Optional: Development tools
 ipykernel>=6.0.0  # For Jupyter notebook support in VSCode/Cursor

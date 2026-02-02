@@ -1,33 +1,48 @@
 # Databricks Asset Bundle - Part 2: SDP Deployment
 #
 # This file defines how to deploy the orders SDP pipeline to Databricks.
+# Uses latest SDP features (2024-2025): Serverless compute, Unity Catalog, Current channel
+#
+# Prerequisites:
+#   1. Run Part 1 notebook first (creates schema and volumes)
+#   2. Ensure helpers/*.py modules exist (thin pipeline, fat modules pattern)
 #
 # Deploy with:
 #   databricks bundle deploy --target dev
-#   databricks bundle run orders_dlt
+#   databricks bundle run orders_pipeline --target dev
+#
+# Monitor:
+#   Open Databricks workspace → Workflows → orders_pipeline → View Graph
 #
 # Learn more: https://docs.databricks.com/dev-tools/bundles/
 
 bundle:
   name: orders_sdp_pipeline
 
-# Include common configurations
-include:
-  - resources/*.yml
+# Include common configurations (if you have shared resources)
+# include:
+#   - resources/*.yml
 
 # Variables (can be overridden per target)
+# Pattern: User-specific schemas (same as Part 1!)
 variables:
+  user_schema:
+    description: "User-specific schema (e.g., robert_lee_dbx_sdp_cursor)"
+    # Will be dynamically created based on user email in Part 1
+    default: "default"
+  
   landing_path:
     description: "Path to landing zone with source data"
-    default: "/Volumes/${workspace.current_user.userName}/default/landing/orders"
+    # Format: /Volumes/main/{username}_dbx_sdp_cursor/landing/orders
+    default: "/Volumes/main/${var.user_schema}/landing/orders"
+  
+  checkpoint_path:
+    description: "Path for Autoloader checkpoints"
+    default: "/Volumes/main/${var.user_schema}/checkpoints/orders"
   
   catalog:
     description: "Unity Catalog name"
     default: "main"
-  
-  schema:
-    description: "Schema name"
-    default: "default"
 
 # Workspace settings
 workspace:
@@ -38,46 +53,65 @@ workspace:
 # Pipeline resources
 resources:
   pipelines:
-    orders_dlt:
-      name: "Orders CDC Pipeline (${bundle.target})"
+    orders_pipeline:  # Pipeline ID (used in commands)
+      name: "Orders Medallion Pipeline (${bundle.target}) - ${var.user_schema}"
       
-      # Target location for Delta tables
-      target: "${var.catalog}.${var.schema}"
+      # Target location for Delta tables (Unity Catalog)
+      # Format: main.{username}_dbx_sdp_cursor
+      target: "${var.catalog}.${var.user_schema}"
       
-      # Pipeline compute configuration
-      clusters:
-        - label: "default"
-          autoscale:
-            min_workers: 1
-            max_workers: 5
-            mode: ENHANCED
+      # ⚡ Serverless Compute (NEW 2024+ default)
+      # No cluster configuration needed! Databricks manages compute automatically.
+      # Benefits: No cold starts, automatic scaling, lower cost
+      serverless: true
+      
+      # Note: If serverless is true, don't specify 'clusters' section
+      # Commented out for serverless:
+      # clusters:
+      #   - label: "default"
+      #     autoscale:
+      #       min_workers: 1
+      #       max_workers: 5
+      #       mode: ENHANCED
       
       # Pipeline libraries (your code!)
+      # Thin pipeline pattern: Just DLT decorators here
       libraries:
         - notebook:
             path: ./orders_sdp_pipeline.py
       
-      # Pipeline configuration (passed to spark.conf)
+      # Pipeline configuration (passed to spark.conf.get())
+      # These match the variables from Part 1!
       configuration:
         landing_path: "${var.landing_path}"
+        checkpoint_path: "${var.checkpoint_path}"
         bundle.target: "${bundle.target}"
+        user_schema: "${var.user_schema}"
       
       # Development mode settings
+      # true = faster iterations, relaxed SLAs
+      # false = production mode, strict SLAs
       development: true
       
       # Channel (current = stable, preview = latest features)
+      # Recommendation: Use 'current' for production
       channel: "current"
       
       # Edition (core, pro, advanced)
+      # advanced = full DLT features including expectations
       edition: "advanced"
+      
+      # Photon acceleration (recommended)
+      photon: true
       
       # Notifications (optional)
       notifications:
         - email_recipients:
-            - "${workspace.current_user.userName}@databricks.com"
+            - "${workspace.current_user.userName}"
           alerts:
             - "on-update-failure"
             - "on-update-fatal-failure"
+            - "on-flow-failure"  # NEW: More granular alerting
       
       # Permissions (optional)
       permissions:
@@ -87,6 +121,7 @@ resources:
 # Deployment targets
 targets:
   # Development target (default)
+  # Each developer uses their own schema (created in Part 1)
   dev:
     mode: development
     default: true
@@ -94,51 +129,73 @@ targets:
       # Uses profile from ~/.databrickscfg
       profile: DEFAULT
     variables:
-      landing_path: "/Volumes/main/default/landing/orders"
+      # 🎯 IMPORTANT: Set your user_schema here!
+      # Format: {firstname}_{lastname}_dbx_sdp_cursor
+      # This MUST match the schema created in Part 1, Cell 4
+      # 
+      # To find your schema:
+      #   1. Run Part 1 notebook, Cell 4
+      #   2. Look at output: "Schema name: robert_lee_dbx_sdp_cursor"
+      #   3. Copy that value here
+      #
+      # Or override at runtime:
+      #   databricks bundle deploy --var="user_schema=robert_lee_dbx_sdp_cursor"
+      user_schema: "default"  # REPLACE with your actual schema!
+      
+      # These paths use the user_schema variable
+      landing_path: "/Volumes/main/${var.user_schema}/landing/orders"
+      checkpoint_path: "/Volumes/main/${var.user_schema}/checkpoints/orders"
       catalog: "main"
-      schema: "default"
   
   # Staging target (optional)
+  # Shared staging environment for team testing
   staging:
     mode: production
     workspace:
       # host: https://staging-workspace.databricks.com
       profile: STAGING
     variables:
+      user_schema: "staging"  # Shared schema for staging
       landing_path: "/Volumes/main/staging/landing/orders"
+      checkpoint_path: "/Volumes/main/staging/checkpoints/orders"
       catalog: "main"
-      schema: "staging"
     resources:
       pipelines:
-        orders_dlt:
-          development: false
-          continuous: false
+        orders_pipeline:
+          serverless: true  # Serverless for staging too
+          development: false  # Production mode
+          continuous: false  # Triggered, not always-on
           # Schedule: Run every hour
           # schedule:
           #   quartz_cron_expression: "0 0 * * * ?"
           #   timezone_id: "UTC"
   
   # Production target (optional)
+  # Production environment with always-on streaming
   prod:
     mode: production
     workspace:
       # host: https://prod-workspace.databricks.com
       profile: PRODUCTION
     variables:
-      landing_path: "/Volumes/main/prod/landing/orders"
+      user_schema: "orders"  # Production schema
+      landing_path: "/Volumes/main_prod/orders/landing/orders"
+      checkpoint_path: "/Volumes/main_prod/orders/checkpoints/orders"
       catalog: "main_prod"
-      schema: "orders"
     resources:
       pipelines:
-        orders_dlt:
-          development: false
+        orders_pipeline:
+          serverless: true  # Serverless in production
+          development: false  # Production mode
           continuous: true  # Always-on streaming
+          photon: true  # Photon acceleration
           notifications:
             - email_recipients:
                 - "data-eng-team@company.com"
               alerts:
                 - "on-update-failure"
                 - "on-update-fatal-failure"
+                - "on-flow-failure"
           permissions:
             - level: "CAN_VIEW"
               group_name: "all-users"
