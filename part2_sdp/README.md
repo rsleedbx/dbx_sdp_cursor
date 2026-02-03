@@ -11,6 +11,24 @@
 
 ---
 
+## ⚡ Quick Reference: After `Deployment complete!`
+
+**Just deployed and wondering what's next?** → [Jump to What's Next](#-deployment-complete-whats-next)
+
+**Quick commands**:
+```bash
+# Run pipeline immediately
+databricks bundle run orders_pipeline --target dev
+
+# Check pipeline status
+databricks pipelines list
+
+# View in UI
+# Go to: Workflows → "Orders Medallion Pipeline (dev)" → Click "Start"
+```
+
+---
+
 ## 🎯 What You'll Do in Part 2
 
 In Part 1, you tested Bronze → Silver → Gold transformations locally. Now you'll:
@@ -119,11 +137,59 @@ def orders_gold_summary():
 
 ### 2. Configure Databricks Asset Bundle
 
-The `databricks.yml` file defines your pipeline deployment and passes configuration to your Python code.
+The `databricks.yml` file defines your pipeline deployment.
+
+**✅ AUTOMATIC CONFIGURATION!**
+
+If you ran Part 1 notebook Cell 4.5, your `databricks.yml` is **already configured**! 
+
+The notebook automatically updated:
+```yaml
+targets:
+  dev:
+    variables:
+      user_schema: "robert_lee_dbx_sdp_cursor"  # ← Auto-set by Part 1!
+```
+
+**How it works**:
+- **Part 1, Cell 4**: `get_config()` derives your schema from workspace user
+- **Part 1, Cell 4.5**: Automatically writes to `part2_sdp/databricks.yml`
+- **Part 2 deployment**: Uses the auto-configured schema
+
+**Manual override** (if needed):
+```bash
+# Override at deploy time
+databricks bundle deploy --var="user_schema=custom_schema"
+```
+
+**After auto-configuration**: Everything else is automatic! Paths, table names, etc. all derive from this schema name.
+
+#### Understanding Configuration: databricks.yml vs get_config()
+
+**Two Configuration Systems Working Together**:
+
+1. **databricks.yml** (YAML variables)
+   - Sets `user_schema` for DLT target (deploy time)
+   - One-time setup per developer
+   - Required for DLT to create schema
+
+2. **get_config()** (Python function)
+   - Auto-derives schema from workspace user (run time)
+   - Used by Python code for paths and table names
+   - Should derive the SAME value as databricks.yml
+
+**Why both?**
+- DLT needs schema name at DEPLOY time (can't wait for Python)
+- Python code uses get_config() for flexibility and consistency with Part 1
+- Setting user_schema once ensures they match!
+
+**After setup**: Change schema in databricks.yml, everything else auto-updates!
+
+---
 
 #### Configuration Flow: databricks.yml → Python Code
 
-**Step 1: Define Variables** (`databricks.yml` Lines 28-45)
+**Step 1: Define Variables** (`databricks.yml` Lines 38-48)
 ```yaml
 variables:
   user_schema:
@@ -145,14 +211,19 @@ resources:
   pipelines:
     orders_pipeline:
       name: "Orders Pipeline (${bundle.target})"
+      
+      # Unity Catalog (REQUIRED for serverless!)
+      catalog: "${var.catalog}"
+      
+      # Target schema for Delta tables
       target: "${var.catalog}.${var.user_schema}"
       
       # ⚡ Serverless compute (no cluster config needed!)
       serverless: true
       
       libraries:
-        - notebook:
-            path: ./orders_sdp_pipeline.py
+        - file:
+            path: ./orders_sdp_pipeline.py  # Use 'file:' for .py files!
       
       # Configuration passed to spark.conf
       configuration:
@@ -166,15 +237,9 @@ resources:
 @dlt.table(name="orders_bronze")
 def orders_bronze():
     # Configuration is available via spark.conf.get()
-    landing_path = spark.conf.get(
-        "landing_path",
-        "/Volumes/main/default/landing/orders"  # Fallback
-    )
-    
-    checkpoint_path = spark.conf.get(
-        "checkpoint_path", 
-        "/Volumes/main/default/checkpoints/orders"  # Fallback
-    )
+    # These MUST be set in databricks.yml configuration section
+    landing_path = spark.conf.get("landing_path")
+    checkpoint_path = spark.conf.get("checkpoint_path")
     
     return (
         spark.readStream
@@ -237,22 +302,171 @@ databricks bundle deploy --target dev
 #   ✅ Pipeline ID: abc123-def456
 ```
 
-### 5. Run Pipeline
+---
 
-```bash
-# Start pipeline run
-databricks bundle run orders_pipeline --target dev
+## ✅ **Deployment Complete! What's Next?**
 
-# Or run from UI:
-# 1. Go to Databricks workspace
-# 2. Workflows → Workflows (or Delta Live Tables)
-# 3. Find "Orders Medallion Pipeline (dev)"
-# 4. Click "Start"
+**You just saw:**
+```
+Uploading bundle files to /Workspace/Users/robert.lee@databricks.com/.bundle/orders_sdp_pipeline/dev/files...
+Deploying resources...
+Updating deployment state...
+Deployment complete!
 ```
 
-### 6. Verify Configuration in UI
+**🎉 Congratulations!** Your pipeline is deployed but **NOT running yet**. Here's what to do next:
 
-After deployment, verify your configuration was applied:
+### **Immediate Next Steps (Choose One)**
+
+#### **Option A: Run Pipeline via CLI** (Fastest)
+
+```bash
+# From part2_sdp/ directory
+# Use tee to capture output for easier AI monitoring/debugging
+databricks bundle run orders_pipeline --target dev | tee /tmp/orders_pipeline_run.log
+```
+
+**What happens**:
+- Pipeline starts immediately
+- Processes data from landing zone
+- Creates Bronze → Silver → Gold tables
+- Shows progress in terminal
+- Logs saved to `/tmp/orders_pipeline_run.log` for review
+
+**Expected output**:
+```
+Update URL: https://your-workspace.databricks.com/#joblist/pipelines/.../updates/...
+2026-02-03T21:20:45.843Z update_progress INFO "Update is WAITING_FOR_RESOURCES."
+2026-02-03T21:21:15.123Z update_progress INFO "Update is RUNNING."
+2026-02-03T21:22:30.456Z update_progress INFO "Update is COMPLETED."
+```
+
+**Why use `tee`?**
+- ✅ See output in real-time
+- ✅ Log saved for later review
+- ✅ AI agents can read log file for debugging
+- ✅ Easy to share error messages
+
+---
+
+#### **Option B: Run Pipeline via UI** (More Visual)
+
+1. **Open Databricks workspace** in browser
+2. Navigate to **Workflows** (left sidebar)
+3. Find **"Orders Medallion Pipeline (dev) - {your_schema}"**
+4. Click the pipeline name
+5. Click **"Start"** button (top right)
+6. Watch the pipeline execute in real-time
+
+**What you'll see**:
+- Pipeline graph (Bronze → Silver → Gold)
+- Real-time progress updates
+- Data quality metrics
+- Lineage visualization
+
+---
+
+### **What to Monitor While Pipeline Runs**
+
+#### **1. Pipeline Status** (First 30 seconds)
+
+Watch for:
+- ✅ **Starting** → Pipeline initializing
+- ✅ **Running** → Processing data
+- ✅ **Succeeded** → All tables created successfully
+- ❌ **Failed** → Check event log (see troubleshooting below)
+
+#### **2. Table Creation** (1-3 minutes)
+
+Monitor these tables being created:
+1. `main.{your_schema}.orders_bronze` - Raw data ingestion
+2. `main.{your_schema}.orders_silver` - Cleaned and validated
+3. `main.{your_schema}.orders_gold_daily` - Daily aggregations
+4. `main.{your_schema}.orders_gold_customer` - Customer summaries
+5. `main.{your_schema}.pipeline_metrics` - Monitoring metrics
+
+#### **3. Data Quality Metrics**
+
+In the DLT UI, check:
+- **Rows processed**: Should match Part 1 validation
+- **Rows dropped**: Any data quality violations
+- **Expectations**: Pass/fail rates for quality checks
+
+---
+
+### **Verification Checklist (5 minutes)**
+
+After pipeline completes, verify everything worked:
+
+#### **Step 1: Check Pipeline Status**
+
+```bash
+# Get pipeline status
+databricks pipelines get <pipeline-id>
+
+# Or check in UI:
+# Workflows → orders_pipeline → Latest run should show "Succeeded"
+```
+
+#### **Step 2: Query the Tables**
+
+Open a SQL notebook or use CLI:
+
+```sql
+-- Check Bronze table
+SELECT COUNT(*) as bronze_count 
+FROM main.{your_schema}.orders_bronze;
+-- Should match Part 1 validation count
+
+-- Check Silver table  
+SELECT COUNT(*) as silver_count 
+FROM main.{your_schema}.orders_silver;
+-- May be less than Bronze (data quality drops invalid rows)
+
+-- Check Gold tables
+SELECT * FROM main.{your_schema}.orders_gold_daily LIMIT 10;
+SELECT * FROM main.{your_schema}.orders_gold_customer LIMIT 10;
+
+-- Check metrics
+SELECT * FROM main.{your_schema}.pipeline_metrics LIMIT 10;
+```
+
+#### **Step 3: Compare with Part 1**
+
+Verify data matches your local testing:
+
+```python
+# In Part 1 notebook, you saw:
+# Bronze: 100,000 rows
+# Silver: 99,500 rows (after quality checks)
+# Gold Daily: 365 rows (one per day)
+# Gold Customer: 1,000 rows (one per customer)
+
+# Part 2 should show SAME counts!
+```
+
+✅ **If counts match**: Your deployment is successful!  
+❌ **If counts differ**: Check [Troubleshooting](#-debugging-sdp-issues) below
+
+---
+
+### **🎊 Success! What You've Accomplished**
+
+After successful deployment and run:
+
+✅ **Deployed production pipeline** using code tested in Part 1  
+✅ **Zero code duplication** (shared helper modules)  
+✅ **Automated data quality** with DLT expectations  
+✅ **Medallion architecture** (Bronze → Silver → Gold)  
+✅ **User-specific schema** (isolated from other developers)  
+✅ **Serverless compute** (no cluster management)  
+✅ **Built-in monitoring** (DLT UI + metrics table)  
+
+---
+
+### 5. Advanced: Verify Configuration in UI (Optional)
+
+After deployment (before running), you can verify configuration:
 
 1. Open **Databricks workspace**
 2. Go to **Workflows** → **orders_pipeline**
@@ -267,13 +481,14 @@ After deployment, verify your configuration was applied:
 ✅ If you see your user-specific paths, configuration is working!
 ❌ If you see "default", update `databricks.yml` and redeploy.
 
-### 7. Monitor Pipeline
+### 6. Monitor Pipeline Execution
 
-In Databricks UI:
-- **Graph View**: See Bronze → Silver → Gold flow
-- **Event Log**: Debug any failures
-- **Data Quality**: See `expect_or_drop` metrics
-- **Lineage**: Understand data transformations
+While pipeline runs, monitor in Databricks UI:
+- **Graph View**: See Bronze → Silver → Gold flow with real-time status
+- **Event Log**: Debug any failures with detailed error messages
+- **Data Quality**: See `expect_or_drop` metrics and pass/fail rates
+- **Lineage**: Understand data transformations and dependencies
+- **Metrics**: Track processing time, row counts, data quality
 
 ---
 
@@ -352,15 +567,27 @@ databricks bundle deploy --target prod     # Uses prod.variables
 
 ### Common Configuration Issues
 
-**Issue**: `checkpoint_path` returns default value in Python
+**Issue**: `checkpoint_path` returns `None` or causes error in Python
 
-**Cause**: Not passed in `configuration` section
+**Cause**: Not passed in `configuration` section of `databricks.yml`
 
-**Fix**: Add to `databricks.yml`:
+**Fix**: Ensure variables are defined AND passed to configuration:
 ```yaml
-configuration:
-  checkpoint_path: "${var.checkpoint_path}"  # ← Must be here!
+# Step 1: Define variable (top-level)
+variables:
+  checkpoint_path:
+    description: "Path for checkpoints"
+    default: "/Volumes/main/default/checkpoints/orders"
+
+# Step 2: Pass to pipeline (in resources section)
+resources:
+  pipelines:
+    orders_pipeline:
+      configuration:
+        checkpoint_path: "${var.checkpoint_path}"  # ← Must be here!
 ```
+
+**Important**: Without fallback values in Python code, missing configuration will cause immediate failures (fail-fast is better than silent defaults!).
 
 **Issue**: Variables not substituting
 
@@ -401,6 +628,44 @@ print(f"Checkpoint path: {spark.conf.get('checkpoint_path')}")
 ---
 
 ## 🐛 Debugging SDP Issues
+
+### Issue: "Invalid schema name: main.default"
+
+**Error message**:
+```
+[INVALID_PARAMETER_VALUE] Invalid input: RPC CreateSchema Field name: 
+name "main.default" is not a valid name. Valid names must contain only 
+alphanumeric characters and underscores, and cannot contain spaces, 
+periods, forward slashes, or control characters.
+```
+
+**Root cause**: `user_schema` is set to "default" in `databricks.yml`, creating invalid schema name "main.default"
+
+**Solution**:
+1. Check your actual schema name from Part 1:
+   ```bash
+   # Run Part 1 notebook Cell 4, or query:
+   databricks current-user me --profile DEFAULT | grep userName
+   # Example: robert.lee@databricks.com → robert_lee
+   ```
+
+2. Update `databricks.yml` line 158:
+   ```yaml
+   targets:
+     dev:
+       variables:
+         user_schema: "robert_lee_dbx_sdp_cursor"  # ← Your actual schema!
+   ```
+
+3. Redeploy:
+   ```bash
+   databricks bundle deploy --target dev
+   databricks bundle run orders_pipeline --target dev | tee /tmp/orders_pipeline_run.log
+   ```
+
+**Why this happens**: The default value "default" is a placeholder. Unity Catalog schema names cannot contain periods, so "main.default" is invalid.
+
+---
 
 ### Issue: "Pipeline fails immediately"
 **Solution**: Run the same logic in Part 1 notebook first!
@@ -494,7 +759,21 @@ When ready for production:
      prod:
        mode: production
        workspace:
-         host: https://prod-workspace.databricks.com
+         # Option 1: Use a different auth profile
+         profile: PROD  # References [PROD] section in ~/.databrickscfg
+         
+         # Option 2: Hardcode host (not recommended)
+         # host: https://prod-workspace.databricks.com
+   ```
+   
+   **Setup production profile**:
+   ```bash
+   # Authenticate to production workspace
+   databricks auth login --profile PROD --host https://prod-workspace.databricks.com
+   
+   # Verify
+   databricks auth profiles
+   # Should show [DEFAULT] and [PROD]
    ```
 
 2. **Deploy to production**

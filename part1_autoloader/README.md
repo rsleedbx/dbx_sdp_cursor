@@ -67,16 +67,42 @@ By the end of this guide, you'll have:
 
 ---
 
+## ⚠️ IMPORTANT: Databricks Connect Configuration
+
+**Read this BEFORE setting up Databricks Connect!**
+
+The Databricks extension UI may create a root `databricks.yml` that syncs ALL project files (docs, backups, 26+ files!) to your workspace!
+
+**📖 [Databricks Connect Setup Guide →](../DATABRICKS_CONNECT_SETUP.md)** - Read this first!
+
+**Quick setup (correct way):**
+```bash
+# Use CLI authentication (no sync needed)
+databricks auth login --host https://your-workspace.databricks.com
+
+# Verify
+databricks auth profiles  # Should show [DEFAULT]
+
+# In notebook: spark and dbutils are auto-available!
+```
+
+**❌ Don't**: Use Databricks extension "Create Bundle" UI (creates wrong config)  
+**✅ Do**: Use authentication only (CLI method above)
+
+---
+
 ## 📋 Prerequisites Checklist
 
 - ✅ Databricks CLI authenticated with OAuth (`databricks auth login`)
+  - **See warning above** - use CLI, not UI setup!
 - ✅ Python `.venv` created with correct version (3.10 or 3.11)
 - ✅ Cursor IDE with Databricks extension installed
-- ✅ Databricks extension configured for Serverless
+- ✅ Databricks extension configured for Serverless (NOT bundle sync!)
 - ✅ Dependencies installed: `pip install -r requirements.txt`
   - **Note**: `databricks-connect` is NOT in requirements.txt (managed by extension)
   - Includes: `dbldatagen`, `jmespath`, `pyparsing` (explicitly listed)
 - ✅ Unity Catalog access (schema and volumes created automatically in Cell 4)
+- ✅ NO root `databricks.yml` file exists (see warning above!)
 
 ---
 

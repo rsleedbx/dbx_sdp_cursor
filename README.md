@@ -45,7 +45,8 @@ Real lessons learned: Git workflows, notebook editing, and debugging strategies.
 
 ## 🤖 **For AI Agents: Coding Standards**
 
-**📋 [Complete AI Instructions →](AI_INSTRUCTIONS.md)** - Detailed guide for AI agents helping with this codebase
+**📋 [Complete AI Instructions →](AI_INSTRUCTIONS.md)** - Detailed guide for AI agents helping with this codebase  
+**📚 [Master Learnings →](docs/MASTER_LEARNINGS.md)** - Comprehensive guide to all patterns and best practices
 
 **If you're an AI agent helping a developer with this repository, follow these patterns:**
 
@@ -82,9 +83,19 @@ Real lessons learned: Git workflows, notebook editing, and debugging strategies.
 dbx_sdp_cursor/
 ├── README.md                       # This file - Overview & 4-part series
 ├── QUICK_START.md                  # ⚡ 15-minute getting started guide
+├── DATABRICKS_CONNECT_SETUP.md     # 🔧 Critical: Proper Databricks Connect config
 ├── AI_INSTRUCTIONS.md              # 🤖 Detailed guide for AI agents
 ├── CONTRIBUTING.md                 # 🔧 How to extend this pattern
 ├── PART4_TIPS_AND_TRICKS.md        # 💡 Git workflows & notebook editing
+│
+├── docs/                           # 📚 Master learnings & deep dives
+│   ├── MASTER_LEARNINGS.md         # 📖 All 13 learnings (index)
+│   └── learnings/                  # 📝 Detailed learning documents
+│       ├── 01-single-source-of-truth.md
+│       ├── 02-test-then-deploy.md
+│       ├── 08-file-vs-notebook-dlt.md
+│       ├── 09-serverless-catalog.md
+│       └── 12-data-accumulation-reruns.md
 │
 ├── part1_autoloader/               # Part 1: Local development & testing
 │   ├── README.md                   # Complete Part 1 guide
@@ -164,6 +175,22 @@ dbx_sdp_cursor/
 - **Databricks CLI** installed ([setup guide](https://docs.databricks.com/en/dev-tools/cli/install.html))
 - **Cursor IDE** ([download](https://cursor.com))
 - **Python 3.11+** (matching your Databricks Runtime)
+
+---
+
+## ⚠️ CRITICAL: Databricks Connect Configuration
+
+**Before you start, read this to avoid a common mistake!**
+
+When using the Databricks extension UI to set up Databricks Connect, it may create a root `databricks.yml` file that causes the extension to sync **ALL 26+ files** (docs, backups, etc.) to your workspace!
+
+**📖 [READ FIRST: Databricks Connect Setup Guide →](DATABRICKS_CONNECT_SETUP.md)**
+
+**Quick summary:**
+- ✅ **DO**: Use `databricks auth login` for authentication (no sync needed)
+- ❌ **DON'T**: Let the UI create root `databricks.yml` (causes workspace pollution)
+- ✅ **DO**: Use `part2_sdp/databricks.yml` for Asset Bundle deployment only
+- 📚 **Learn**: The difference between Databricks Connect and Asset Bundles
 
 ---
 
@@ -582,6 +609,11 @@ Apache 2.0
 │   ├── Overview                       │   ├── Core principles
 │   ├── Part 3: Patterns               │   ├── Common tasks
 │   └── Getting started                │   └── What not to do
+│                                      │
+├── docs/MASTER_LEARNINGS.md (NEW!)    ├── docs/MASTER_LEARNINGS.md
+│   ├── All 13 learnings               │   ├── Quick reference
+│   ├── Metrics & impact               │   ├── Common mistakes
+│   └── Links to detailed docs         │   └── Implementation guides
 │                                      │
 ├── QUICK_START.md                     └── QUICK_START.md
 │   ├── 15-min setup                       └── Quick reference

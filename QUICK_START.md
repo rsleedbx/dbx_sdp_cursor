@@ -4,6 +4,17 @@
 
 ---
 
+## ⚠️ Read This First!
+
+**CRITICAL**: Before setting up Databricks Connect, read the [Databricks Connect Setup Guide](DATABRICKS_CONNECT_SETUP.md) to avoid syncing 26+ files to your workspace!
+
+**Quick summary:**
+- ✅ Use `databricks auth login` (authentication only)
+- ❌ Don't let Databricks extension UI create root `databricks.yml`
+- ✅ Only `part2_sdp/databricks.yml` should exist (for deployment)
+
+---
+
 ## 🚀 For Developers
 
 ### Prerequisites (5 minutes)

@@ -129,31 +129,68 @@ def ingest_with_autoloader(
     return df_result
 
 
+def get_table_count(
+    spark: SparkSession,
+    table_name: str
+) -> int:
+    """
+    Get row count from a table (returns 0 if table doesn't exist).
+    
+    Use this to capture baseline count before ingestion for accurate validation.
+    
+    Args:
+        spark: SparkSession
+        table_name: Fully qualified table name (e.g., "main.schema.table")
+    
+    Returns:
+        int: Row count (0 if table doesn't exist)
+    
+    Example:
+        >>> baseline = get_table_count(spark, "main.default.orders_bronze")
+        >>> # baseline = 0 (first run) or existing count (reruns)
+        >>> ingest_with_autoloader(...)
+        >>> validate_ingestion(spark, df, table_name, baseline)
+    """
+    try:
+        count = spark.table(table_name).count()
+        return count
+    except Exception:
+        # Table doesn't exist yet (first run)
+        return 0
+
+
 def validate_ingestion(
     spark: SparkSession,
     source_df: DataFrame,
-    target_table: str
+    target_table: str,
+    baseline_count: Optional[int] = None
 ) -> bool:
     """
     Validate that ingestion completed successfully.
     
-    **Handles reruns gracefully**: Target table can have MORE rows than source
-    if the notebook has been run multiple times (append mode). This is expected!
+    **Smart validation**: If baseline_count is provided, calculates the actual
+    rows added in this run. Otherwise, falls back to estimating based on source count.
     
     Args:
         spark: SparkSession
         source_df: Original source DataFrame (before ingestion)
         target_table: Target table to validate
+        baseline_count: Optional row count before this run (for accurate delta calculation)
     
     Returns:
         True if validation passes, False otherwise
     
     Example:
+        >>> # Smart validation (recommended)
+        >>> baseline = get_table_count(spark, target_table)
         >>> df_source = generate_orders(spark, rows=1000)
-        >>> df_target = ingest_with_autoloader(...)
-        >>> is_valid = validate_ingestion(spark, df_source, "main.default.orders_bronze")
-        >>> # On first run: validates 1000 == 1000 ✅
-        >>> # On second run: validates 2000 >= 1000 ✅ (accumulated data)
+        >>> ingest_with_autoloader(...)
+        >>> is_valid = validate_ingestion(spark, df_source, target_table, baseline)
+        >>> # Shows: "Added 1000 rows this run" ✅
+        
+        >>> # Fallback validation (without baseline)
+        >>> is_valid = validate_ingestion(spark, df_source, target_table)
+        >>> # Estimates: "~1 previous run" (less accurate)
     """
     print(f"\n🔍 Validating ingestion: {target_table}")
     
@@ -162,25 +199,44 @@ def validate_ingestion(
     source_count = source_df.count()
     target_count = target_df.count()
     
-    print(f"   Source rows (this run): {source_count:,}")
-    print(f"   Target rows (total):    {target_count:,}")
+    print(f"   Source rows (written): {source_count:,}")
+    print(f"   Target rows (total):   {target_count:,}")
     
-    # Validate row counts (allow for reruns with append mode)
-    if target_count < source_count:
-        print(f"   ❌ Target has fewer rows than source!")
-        print(f"   💡 Tip: This shouldn't happen. Check if table was cleared.")
-        return False
-    elif target_count > source_count:
-        # This is EXPECTED for reruns
-        additional_rows = target_count - source_count
-        estimated_runs = target_count // source_count
-        print(f"   ✅ Validation passed (rerun detected)")
-        print(f"   📊 Total accumulated rows: {target_count:,}")
-        print(f"   📊 Estimated previous data: {additional_rows:,} rows (~{estimated_runs-1} previous runs)")
-        print(f"   💡 Tip: To reset, run 'DROP TABLE {target_table}' and restart")
+    # Smart validation with baseline
+    if baseline_count is not None:
+        rows_added = target_count - baseline_count
+        print(f"   Baseline (before):     {baseline_count:,}")
+        print(f"   📊 Rows added this run: {rows_added:,}")
+        
+        # Validate the delta
+        if rows_added < 0:
+            print(f"   ❌ Target has fewer rows than baseline!")
+            print(f"   💡 Tip: Table may have been dropped or cleared.")
+            return False
+        elif rows_added == 0:
+            print(f"   ⚠️  No new rows added (possible duplicate run or no new data)")
+        elif rows_added != source_count:
+            print(f"   ⚠️  Rows added ({rows_added:,}) doesn't match source ({source_count:,})")
+            print(f"   💡 Possible causes: deduplication, filters, or partial ingestion")
+        else:
+            print(f"   ✅ Validation passed! All {source_count:,} rows ingested successfully")
     else:
-        # Exact match (first run)
-        print(f"   ✅ Row counts match (first run)")
+        # Fallback: estimate without baseline (less accurate)
+        if target_count < source_count:
+            print(f"   ❌ Target has fewer rows than source!")
+            print(f"   💡 Tip: This shouldn't happen. Check if table was cleared.")
+            return False
+        elif target_count > source_count:
+            # Estimate previous runs
+            additional_rows = target_count - source_count
+            estimated_runs = target_count // source_count
+            print(f"   📊 Total accumulated rows: {target_count:,}")
+            print(f"   📊 Estimated previous data: {additional_rows:,} rows (~{estimated_runs-1} previous runs)")
+            print(f"   💡 Tip: Pass baseline_count for accurate tracking")
+            print(f"   ✅ Validation passed (rerun detected)")
+        else:
+            # Exact match (likely first run)
+            print(f"   ✅ Validation passed! All {source_count:,} rows ingested (first run)")
     
     # Validate schema (target should have at least source columns)
     source_cols = set(source_df.columns)

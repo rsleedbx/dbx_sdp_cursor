@@ -725,3 +725,287 @@ assert invalid.count() == 0, "Data quality violation!"
 
 ---
 
+
+---
+
+## ⚠️ Strategy 12: Databricks Connect vs Asset Bundles (CRITICAL!)
+
+### The Costly Mistake: Root `databricks.yml` File
+
+**One of the most common and confusing issues in Databricks development!**
+
+### What Happens
+
+**You**: Click "Configure Databricks Connect" in the Databricks extension UI
+
+**Extension**: Creates `/databricks.yml` at project root
+
+**Result**: Extension syncs ALL 26+ files to workspace!
+
+```
+Starting synchronization (26 files)
+Uploaded __builtins__.pyi           ← IDE autocomplete file!
+Uploaded BLOG_NOTES.md              ← 25 KB of internal notes!
+Uploaded PART4_TIPS_AND_TRICKS.md   ← 30 KB of docs!
+Uploaded orders_pipeline.ipynb.backup ← Old backup file!
+Uploaded README.md                  ← 48 KB of documentation!
+... (21 more files!)
+Completed synchronization
+```
+
+**Your workspace is now polluted with documentation, backups, and IDE files!** ❌
+
+---
+
+### Understanding the Two Different Configs
+
+**There are TWO completely different `databricks.yml` files with different purposes:**
+
+| File | Purpose | Should Exist? | Used For |
+|------|---------|---------------|----------|
+| `/databricks.yml` (root) | Workspace sync | ❌ **NO!** | Databricks Connect (not needed!) |
+| `/part2_sdp/databricks.yml` | Asset Bundle | ✅ **YES!** | DLT pipeline deployment |
+
+---
+
+### The Confusion Explained
+
+**Databricks Connect** is TWO things:
+1. **Connection protocol** - Runs Spark remotely, executes Python locally
+2. **File sync** (optional) - Syncs project files to workspace
+
+**You need:** #1 (connection) ✅  
+**You DON'T need:** #2 (sync) ❌
+
+**Why no sync needed?**
+- Part 1: Code runs LOCALLY (just connects to remote Spark)
+- Helper modules: Loaded from local filesystem
+- Notebooks: Edited locally in Cursor
+- No deployment happening!
+
+---
+
+### The Correct Setup
+
+**Step 1: Authenticate (not sync!)**
+
+```bash
+# One-time authentication
+databricks auth login --host https://your-workspace.databricks.com
+
+# Verify
+databricks auth profiles
+# Output: [DEFAULT] https://your-workspace.databricks.com
+
+# That's it! No databricks.yml needed!
+```
+
+**Step 2: Configure Extension (disable sync)**
+
+Create `.vscode/settings.json`:
+```json
+{
+  "databricks.auth.profile": "DEFAULT",
+  "databricks.sync.enabled": false,
+  "databricks.sync.watchChanges": false
+}
+```
+
+**Step 3: Verify Databricks Connect Works**
+
+```python
+# In notebook - spark and dbutils auto-available
+print(f"Spark version: {spark.version}")
+print(f"Current user: {spark.sql('SELECT current_user()').collect()[0][0]}")
+```
+
+**✅ Success!** No root `databricks.yml` file exists, but Databricks Connect works!
+
+---
+
+### What If the Extension Shows "Choose a project"?
+
+**When you open the project**, the Databricks extension may show three options:
+
+1. **"Choose a project"** - Select existing project
+2. **"Create configuration"** - Create root bundle
+3. **"Create a new project"** - Create from template
+
+**What to do:**
+1. ✅ Click **"Choose a project"**
+2. ✅ Select **`part2_sdp`** from the list
+3. ✅ This uses the pre-configured Asset Bundle (DLT deployment only!)
+
+**What NOT to do:**
+- ❌ Don't click "Create configuration" (creates root bundle → syncs all files)
+- ❌ Don't click "Create a new project" (overwrites existing setup)
+
+**Why this works:**
+- The `part2_sdp` folder has its own `databricks.yml` for DLT deployment
+- Extension recognizes it as a valid Databricks project
+- Only used when you run `databricks bundle deploy` from `part2_sdp/`
+- Part 1 notebooks still run locally (no sync!)
+
+**See**: [DATABRICKS_CONNECT_SETUP.md](DATABRICKS_CONNECT_SETUP.md) for screenshots and detailed instructions.
+
+---
+
+### When to Use Each Config
+
+**Use authentication only (no bundle):**
+- ✅ Part 1: Local development
+- ✅ Running notebooks in Cursor
+- ✅ Testing helper modules
+- ✅ Interactive exploration
+
+**Use `part2_sdp/databricks.yml` (Asset Bundle):**
+- ✅ Part 2: Deploying DLT pipeline to production
+- ✅ Running `databricks bundle deploy`
+- ✅ Production CI/CD workflows
+
+**Never use root `databricks.yml`:**
+- ❌ Syncs entire project
+- ❌ Includes docs, tests, backups
+- ❌ Wastes workspace storage
+- ❌ Confuses team members
+
+---
+
+### How to Fix If You Made This Mistake
+
+**Step 1: Delete root bundle config**
+```bash
+# Delete the problematic file
+rm databricks.yml
+
+# Or if you want to be safe, move it
+mv databricks.yml databricks.yml.old
+```
+
+**Step 2: Add to `.gitignore`**
+```gitignore
+# Ignore root databricks.yml (if accidentally created)
+/databricks.yml
+
+# But keep the Asset Bundle
+!/part2_sdp/databricks.yml
+```
+
+**Step 3: Clean workspace**
+```bash
+# Remove synced files from workspace
+databricks workspace list /Users/$(whoami)/dbx_sdp_cursor
+databricks workspace rm -r /Users/$(whoami)/dbx_sdp_cursor
+```
+
+**Step 4: Use correct auth method**
+```bash
+# Just authenticate
+databricks auth login
+
+# Verify notebooks work
+cd part1_autoloader
+# Open orders_pipeline.ipynb and run cells
+```
+
+---
+
+### Visual Comparison
+
+**WRONG: Root databricks.yml syncs everything**
+```
+Project Root
+├── databricks.yml                    ← ❌ PROBLEM!
+├── README.md                         → Synced to workspace ❌
+├── BLOG_NOTES.md                     → Synced to workspace ❌
+├── PART4_TIPS_AND_TRICKS.md          → Synced to workspace ❌
+├── orders_pipeline.ipynb.backup      → Synced to workspace ❌
+└── part1_autoloader/
+    └── ...                           → Synced to workspace ❌
+
+Workspace pollution: 26 files!
+```
+
+**CORRECT: No root bundle, authentication only**
+```
+Project Root
+├── (no databricks.yml)               ← ✅ CORRECT!
+├── README.md                         → Stays local ✅
+├── BLOG_NOTES.md                     → Stays local ✅
+├── PART4_TIPS_AND_TRICKS.md          → Stays local ✅
+└── part1_autoloader/
+    ├── orders_pipeline.ipynb         → Runs locally ✅
+    └── helpers/*.py                  → Imported locally ✅
+
+Workspace: Clean! Only deployed bundles.
+```
+
+**CORRECT: Part 2 bundle for deployment**
+```
+part2_sdp/
+├── databricks.yml                    ← ✅ Asset Bundle!
+├── orders_sdp_pipeline.py            → Deployed ✅
+└── (references ../helpers/*.py)      → Copied during deploy ✅
+
+Workspace: Only production pipeline code!
+```
+
+---
+
+### Common Questions
+
+**Q: "But the UI told me to create a bundle?"**
+
+A: The UI is for general workspace development. For this project pattern (local Part 1, deployed Part 2), you don't need it!
+
+**Q: "How does Databricks Connect work without syncing files?"**
+
+A: It uses a remote Spark cluster but runs Python code locally! Think of it like a remote database connection - you don't sync your entire project to the database server.
+
+**Q: "What if I need to sync some files for testing?"**
+
+A: Use Asset Bundle deploy from `part2_sdp/` for production code. For ad-hoc testing, use workspace notebooks directly.
+
+**Q: "Can I use both configs?"**
+
+A: Technically yes, but it's confusing and unnecessary. Stick to authentication for Part 1, Asset Bundle for Part 2.
+
+---
+
+### Checklist: Proper Configuration
+
+**Part 1 (Local Development):**
+- [ ] Authenticated via `databricks auth login`
+- [ ] NO root `databricks.yml` exists
+- [ ] Extension sync disabled
+- [ ] Notebooks run locally in Cursor
+- [ ] `spark` and `dbutils` work in notebooks
+- [ ] Helper modules import from local filesystem
+
+**Part 2 (Production Deployment):**
+- [ ] `part2_sdp/databricks.yml` exists and is committed
+- [ ] Bundle validates: `databricks bundle validate`
+- [ ] Deploy from part2_sdp: `databricks bundle deploy`
+- [ ] Only pipeline files sync (not docs/backups)
+- [ ] Deployed to workspace bundle location
+
+**Project Hygiene:**
+- [ ] Root `/databricks.yml` in `.gitignore`
+- [ ] `!/part2_sdp/databricks.yml` in `.gitignore` (allow this one!)
+- [ ] No documentation in workspace
+- [ ] No backup files in workspace
+
+---
+
+### Key Takeaway
+
+**Databricks Connect = Authentication, NOT Sync!**
+
+For this project pattern:
+- Part 1: Local execution → Just authenticate
+- Part 2: Production deployment → Use Asset Bundle
+
+**Don't let the UI trick you into syncing your entire project!** 🚫
+
+**📖 Complete guide**: See [DATABRICKS_CONNECT_SETUP.md](../DATABRICKS_CONNECT_SETUP.md) for full details.
+

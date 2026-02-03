@@ -25,10 +25,8 @@ databricks.yml                    →    Pipeline Runtime    →    Python Code
    # Returns: "/Volumes/main/robert_lee_dbx_sdp_cursor/checkpoints/orders"
                                     ↓
 4. Used in Python code:
-   checkpoint_path = spark.conf.get(
-       "checkpoint_path",
-       "/Volumes/main/default/checkpoints/orders"  # Fallback if not set
-   )
+   checkpoint_path = spark.conf.get("checkpoint_path")
+   # MUST be set in databricks.yml configuration section
 ```
 
 ---
@@ -64,10 +62,8 @@ configuration:
 # 🔄 Checkpoint path for Autoloader schema evolution
 # Critical: This is where Autoloader stores inferred schemas
 # Must be persistent and unique per pipeline
-checkpoint_path = spark.conf.get(
-    "checkpoint_path",  # ← Reads from configuration above
-    "/Volumes/main/default/checkpoints/orders"  # Fallback
-)
+# MUST be set in databricks.yml configuration section
+checkpoint_path = spark.conf.get("checkpoint_path")
 ```
 
 ---
@@ -207,15 +203,28 @@ After deployment, verify the configuration was applied:
 
 ## Common Issues & Solutions
 
-### Issue 1: "checkpoint_path returns default value"
+### Issue 1: "checkpoint_path returns None or causes AttributeError"
 
 **Cause**: Configuration not passed from databricks.yml
 
-**Solution**: Check Lines 83-89 in databricks.yml:
+**Solution**: Ensure variable is both DEFINED and PASSED:
+
 ```yaml
-configuration:
-  checkpoint_path: "${var.checkpoint_path}"  # Must be present!
+# Step 1: Define at top level
+variables:
+  checkpoint_path:
+    description: "Path for checkpoints"
+    default: "/Volumes/main/default/checkpoints/orders"
+
+# Step 2: Pass to pipeline
+resources:
+  pipelines:
+    orders_pipeline:
+      configuration:
+        checkpoint_path: "${var.checkpoint_path}"  # Must be present!
 ```
+
+**Note**: Without fallbacks in Python code, missing configuration causes immediate failure (fail-fast pattern).
 
 ### Issue 2: "Variables not substituting"
 

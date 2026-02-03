@@ -35,24 +35,28 @@ from databricks.sdk.runtime import spark
 
 # Import helper modules (same as Part 1!)
 # These contain the complex logic - this file just orchestrates
-import sys
-import os
+# 
+# The bundle uploads the entire part1_autoloader folder to the workspace,
+# making these imports work directly without any sys.path manipulation!
 
-# Add parent directory to path to import helpers
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from part1_autoloader.helpers.config import get_config
+from part1_autoloader.helpers.data_generator import generate_orders
+from part1_autoloader.helpers.autoloader_ingest import ingest_with_autoloader
+from part1_autoloader.helpers.silver_transformations import apply_silver_transformations
+from part1_autoloader.helpers.gold_aggregations import (
+    create_daily_summary,
+    create_customer_summary,
+    create_pipeline_metrics
+)
 
-try:
-    from part1_autoloader.helpers.data_generator import generate_orders
-    from part1_autoloader.helpers.autoloader_ingest import ingest_with_autoloader
-    from part1_autoloader.helpers.silver_transformations import apply_silver_transformations
-    from part1_autoloader.helpers.gold_aggregations import (
-        create_daily_summary,
-        create_customer_summary,
-        create_pipeline_metrics
-    )
-except ImportError:
-    # Fallback if running in different context
-    print("⚠️  Warning: Could not import helpers. Using inline implementation.")
+# ============================================================================
+# CONFIGURATION (Same as Part 1!)
+# ============================================================================
+# 🎯 KEY INSIGHT: This uses the EXACT SAME configuration as Part 1!
+#    Auto-derives schema from current user, builds all paths.
+#    No manual configuration needed!
+
+config = get_config(spark)
 
 # ============================================================================
 # BRONZE LAYER: Raw Ingestion (Reuses Part 1 Logic!)
@@ -88,33 +92,17 @@ def orders_bronze():
     - Built-in monitoring and metrics
     - Change Data Feed enabled for downstream
     """
-    # 📝 Get configuration from pipeline settings
+    # 📝 Get configuration from config helper (SAME as Part 1!)
     # 
-    # Configuration Flow (see CONFIGURATION_FLOW.md for details):
-    # 1. Define in databricks.yml: variables.landing_path = "/Volumes/main/${var.user_schema}/landing/orders"
-    # 2. Pass to pipeline: configuration.landing_path = "${var.landing_path}"
-    # 3. Read here: spark.conf.get("landing_path")
+    # 🎯 KEY INSIGHT: This uses get_config() - the EXACT same code as Part 1!
+    # - Auto-detects current user
+    # - Derives schema: robert_lee_dbx_sdp_cursor
+    # - Builds landing_path: /Volumes/main/robert_lee_dbx_sdp_cursor/landing/orders
+    # - Builds checkpoint_path: /Volumes/main/robert_lee_dbx_sdp_cursor/checkpoints/orders
     #
-    # Result: Gets user-specific path (e.g., /Volumes/main/robert_lee_dbx_sdp_cursor/landing/orders)
-    landing_path = spark.conf.get(
-        "landing_path",
-        "/Volumes/main/default/landing/orders"  # Fallback if not configured
-    )
-    
-    # 🔄 Checkpoint path for Autoloader schema evolution
-    # Critical: This is where Autoloader stores:
-    # - Inferred schemas (from cloudFiles.schemaLocation)
-    # - Processing state (which files have been processed)
-    # - Must be persistent and unique per pipeline
-    #
-    # Configured via databricks.yml:
-    # - variables.checkpoint_path = "/Volumes/main/${var.user_schema}/checkpoints/orders"
-    # - configuration.checkpoint_path = "${var.checkpoint_path}"
-    # - Reads as: spark.conf.get("checkpoint_path")
-    checkpoint_path = spark.conf.get(
-        "checkpoint_path", 
-        "/Volumes/main/default/checkpoints/orders"  # Fallback if not configured
-    )
+    # No manual databricks.yml variables needed! Configuration is code.
+    landing_path = config["landing_path"]
+    checkpoint_path = config["checkpoint_path"]
     
     # 🎯 SAME Autoloader pattern from Part 1!
     return (

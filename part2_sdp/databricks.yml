@@ -23,26 +23,32 @@ bundle:
 # include:
 #   - resources/*.yml
 
-# Variables (can be overridden per target)
-# Pattern: User-specific schemas (same as Part 1!)
+# Variables (optional - configuration is auto-derived by get_config())
+# 
+# ℹ️ NOTE: The pipeline now uses helpers/config.py which auto-derives:
+#   - user_schema from current user email (robert_lee_dbx_sdp_cursor)
+#   - landing_path from user_schema (/Volumes/main/robert_lee.../landing/orders)
+#   - checkpoint_path from user_schema (/Volumes/main/robert_lee.../checkpoints/orders)
+#
+# These variables are OPTIONAL and only used if you want to override the defaults.
+# For most use cases, you can leave these as-is or remove them entirely.
+#
 variables:
-  user_schema:
-    description: "User-specific schema (e.g., robert_lee_dbx_sdp_cursor)"
-    # Will be dynamically created based on user email in Part 1
-    default: "default"
-  
-  landing_path:
-    description: "Path to landing zone with source data"
-    # Format: /Volumes/main/{username}_dbx_sdp_cursor/landing/orders
-    default: "/Volumes/main/${var.user_schema}/landing/orders"
-  
-  checkpoint_path:
-    description: "Path for Autoloader checkpoints"
-    default: "/Volumes/main/${var.user_schema}/checkpoints/orders"
-  
   catalog:
     description: "Unity Catalog name"
     default: "main"
+  
+  user_schema:
+    description: "User-specific schema - set once per developer, matches get_config() derivation"
+    # No default - MUST be set in targets section below
+  
+  landing_path:
+    description: "Path to landing zone (derived from user_schema)"
+    default: "/Volumes/main/${var.user_schema}/landing/orders"
+  
+  checkpoint_path:
+    description: "Path for checkpoints (derived from user_schema)"
+    default: "/Volumes/main/${var.user_schema}/checkpoints/orders"
 
 # Workspace settings
 workspace:
@@ -56,9 +62,13 @@ resources:
     orders_pipeline:  # Pipeline ID (used in commands)
       name: "Orders Medallion Pipeline (${bundle.target}) - ${var.user_schema}"
       
-      # Target location for Delta tables (Unity Catalog)
-      # Format: main.{username}_dbx_sdp_cursor
-      target: "${var.catalog}.${var.user_schema}"
+      # Unity Catalog (REQUIRED for serverless!)
+      catalog: "${var.catalog}"
+      
+      # Target schema for Delta tables (Unity Catalog)
+      # Just the schema name - catalog is specified separately above
+      # Auto-derived from get_config() in Python code
+      target: "${var.user_schema}"
       
       # ⚡ Serverless Compute (NEW 2024+ default)
       # No cluster configuration needed! Databricks manages compute automatically.
@@ -77,16 +87,22 @@ resources:
       # Pipeline libraries (your code!)
       # Thin pipeline pattern: Just DLT decorators here
       libraries:
-        - notebook:
+        - file:
             path: ./orders_sdp_pipeline.py
       
-      # Pipeline configuration (passed to spark.conf.get())
-      # These match the variables from Part 1!
+      # Pipeline configuration (optional - using get_config() for auto-derivation)
+      # 
+      # ℹ️ NOTE: The pipeline now uses helpers/config.py for configuration!
+      # These spark.conf values are NO LONGER NEEDED as get_config() auto-derives:
+      #   - landing_path, checkpoint_path, user_schema, all table names
+      #
+      # Keeping these for backward compatibility / override flexibility:
       configuration:
-        landing_path: "${var.landing_path}"
-        checkpoint_path: "${var.checkpoint_path}"
-        bundle.target: "${bundle.target}"
-        user_schema: "${var.user_schema}"
+        bundle.target: "${bundle.target}"  # Keep for environment detection
+        catalog: "${var.catalog}"  # Pass catalog to config (can override)
+        # landing_path: "${var.landing_path}"  # No longer needed
+        # checkpoint_path: "${var.checkpoint_path}"  # No longer needed
+        # user_schema: "${var.user_schema}"  # No longer needed
       
       # Development mode settings
       # true = faster iterations, relaxed SLAs
@@ -121,7 +137,7 @@ resources:
 # Deployment targets
 targets:
   # Development target (default)
-  # Each developer uses their own schema (created in Part 1)
+  # Each developer uses their own schema
   dev:
     mode: development
     default: true
@@ -129,20 +145,29 @@ targets:
       # Uses profile from ~/.databrickscfg
       profile: DEFAULT
     variables:
-      # 🎯 IMPORTANT: Set your user_schema here!
-      # Format: {firstname}_{lastname}_dbx_sdp_cursor
-      # This MUST match the schema created in Part 1, Cell 4
+      # 🎯 AUTO-CONFIGURED: User-specific schema name
       # 
-      # To find your schema:
-      #   1. Run Part 1 notebook, Cell 4
-      #   2. Look at output: "Schema name: robert_lee_dbx_sdp_cursor"
-      #   3. Copy that value here
+      # ✅ This value is AUTOMATICALLY set by Part 1 notebook (Cell 4.5)!
+      # 
+      # How it works:
+      #   1. Run Part 1 notebook, Cell 4 → get_config() derives your schema
+      #   2. Run Cell 4.5 → Automatically updates this value
+      #   3. Deploy Part 2 → Uses the auto-configured schema
       #
-      # Or override at runtime:
-      #   databricks bundle deploy --var="user_schema=robert_lee_dbx_sdp_cursor"
-      user_schema: "default"  # REPLACE with your actual schema!
+      # Pattern (for reference):
+      #   robert.lee@databricks.com → robert_lee → robert_lee_dbx_sdp_cursor
+      #
+      # Manual override (if needed):
+      #   databricks bundle deploy --var="user_schema=custom_schema"
+      #
+      # Why this field exists:
+      #   - DLT needs the 'target' schema at DEPLOY time (before Python runs)
+      #   - get_config() derives paths at RUN time (when Python executes)
+      #   - Cell 4.5 bridges the gap by auto-updating this file!
+      #
+      user_schema: "robert_lee_dbx_sdp_cursor"
       
-      # These paths use the user_schema variable
+      # These paths auto-build from user_schema
       landing_path: "/Volumes/main/${var.user_schema}/landing/orders"
       checkpoint_path: "/Volumes/main/${var.user_schema}/checkpoints/orders"
       catalog: "main"

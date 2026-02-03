@@ -33,6 +33,14 @@ env/
 .databrickscfg
 *.databricks
 
+# IMPORTANT: Ignore root databricks.yml (created by Databricks extension UI)
+# This causes the extension to sync ALL files (docs, backups, etc.) to workspace
+# See DATABRICKS_CONNECT_SETUP.md for details
+/databricks.yml
+
+# But KEEP the Asset Bundle config for DLT deployment
+!/part2_sdp/databricks.yml
+
 # Jupyter Notebook
 .ipynb_checkpoints
 
@@ -48,6 +56,10 @@ env/
 .bundle/
 .databricks/
 
+# Part 2 contains a copy of part1_autoloader for deployment
+# (Don't commit duplicated code - it's copied from part1_autoloader/)
+/part2_sdp/part1_autoloader/
+
 # Logs
 *.log
 
@@ -62,7 +74,11 @@ derby.log
 # Temporary files
 *.tmp
 *.bak
+*.backup
 *.cache
+
+# Notebook backups (from recreating notebooks)
+*.ipynb.backup
 
 # Coverage
 .coverage
