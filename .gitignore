@@ -56,10 +56,6 @@ env/
 .bundle/
 .databricks/
 
-# Part 2 contains a copy of part1_autoloader for deployment
-# (Don't commit duplicated code - it's copied from part1_autoloader/)
-/part2_sdp/part1_autoloader/
-
 # Logs
 *.log
 

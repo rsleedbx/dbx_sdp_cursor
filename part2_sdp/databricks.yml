@@ -42,6 +42,10 @@ variables:
     description: "User-specific schema - set once per developer, matches get_config() derivation"
     # No default - MUST be set in targets section below
   
+  env_suffix:
+    description: "Environment suffix for table names - automatically derived from target"
+    default: "_${bundle.target}"  # Auto-derives: dev→_dev, prod→_prod, staging→_staging
+  
   landing_path:
     description: "Path to landing zone (derived from user_schema)"
     default: "/Volumes/main/${var.user_schema}/landing/orders"
@@ -100,6 +104,7 @@ resources:
       configuration:
         bundle.target: "${bundle.target}"  # Keep for environment detection
         catalog: "${var.catalog}"  # Pass catalog to config (can override)
+        env_suffix: "${var.env_suffix}"  # Environment suffix for table names
         # landing_path: "${var.landing_path}"  # No longer needed
         # checkpoint_path: "${var.checkpoint_path}"  # No longer needed
         # user_schema: "${var.user_schema}"  # No longer needed
@@ -167,6 +172,9 @@ targets:
       #
       user_schema: "robert_lee_dbx_sdp_cursor"
       
+      # Environment suffix automatically derived from target name: "_dev"
+      # (from default: "_${bundle.target}")
+      
       # These paths auto-build from user_schema
       landing_path: "/Volumes/main/${var.user_schema}/landing/orders"
       checkpoint_path: "/Volumes/main/${var.user_schema}/checkpoints/orders"
@@ -181,6 +189,7 @@ targets:
       profile: STAGING
     variables:
       user_schema: "staging"  # Shared schema for staging
+      # env_suffix automatically derived: "_staging" (from default)
       landing_path: "/Volumes/main/staging/landing/orders"
       checkpoint_path: "/Volumes/main/staging/checkpoints/orders"
       catalog: "main"
@@ -204,6 +213,7 @@ targets:
       profile: PRODUCTION
     variables:
       user_schema: "orders"  # Production schema
+      # env_suffix automatically derived: "_prod" (from default)
       landing_path: "/Volumes/main_prod/orders/landing/orders"
       checkpoint_path: "/Volumes/main_prod/orders/checkpoints/orders"
       catalog: "main_prod"

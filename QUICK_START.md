@@ -45,7 +45,7 @@ cursor .
 # Install Databricks extension: Cmd+Shift+P → "Install Extensions" → "Databricks"
 # Configure: Select "Serverless" compute
 
-# Open part1_autoloader/orders_pipeline.ipynb
+# Open part2_sdp/part1_autoloader/orders_pipeline.ipynb
 # Run cells 1-11 (Bronze → Silver → Gold)
 # ✅ All transformations tested locally with AI assistance!
 ```
@@ -80,12 +80,12 @@ databricks bundle run orders_pipeline
 
 **Add transformation**: 
 1. Edit `helpers/silver_transformations.py`
-2. Test in `part1_autoloader/orders_pipeline.ipynb` Cell 9
+2. Test in `part2_sdp/part1_autoloader/orders_pipeline.ipynb` Cell 9
 3. Automatically works in Part 2 (same import)
 
 **Add aggregation**: 
 1. Edit `helpers/gold_aggregations.py`
-2. Test in `part1_autoloader/orders_pipeline.ipynb` Cell 11
+2. Test in `part2_sdp/part1_autoloader/orders_pipeline.ipynb` Cell 11
 3. Add `@dlt.table` in Part 2 that calls function
 
 **Debug DLT error**:
@@ -105,7 +105,7 @@ databricks bundle run orders_pipeline
 ## 📚 Documentation Map
 
 - **[Main README](README.md)** - Overview, 4-part series, Pattern reference (Part 3)
-- **[Part 1 README](part1_autoloader/README.md)** - Complete local development guide
+- **[Part 1 README](part2_sdp/part1_autoloader/README.md)** - Complete local development guide
 - **[Part 2 README](part2_sdp/README.md)** - Complete deployment guide
 - **[Part 4: Tips & Tricks](PART4_TIPS_AND_TRICKS.md)** - Git workflows & notebook editing
 - **[AI Instructions](AI_INSTRUCTIONS.md)** - Detailed guide for AI agents
@@ -152,10 +152,10 @@ Write once (helpers) → Test locally (Part 1) → Deploy (Part 2)
 ## 🆘 Need Help?
 
 - **Pattern questions**: [Part 3 in main README](README.md#part-3-patterns-for-ai-assisted-development)
-- **Part 1 issues**: [Part 1 Troubleshooting](part1_autoloader/README.md#troubleshooting)
+- **Part 1 issues**: [Part 1 Troubleshooting](part2_sdp/part1_autoloader/README.md#troubleshooting)
 - **Part 2 issues**: [Part 2 Configuration](part2_sdp/README.md#⚙️-configuration-deep-dive)
 - **AI agent questions**: [AI Instructions](AI_INSTRUCTIONS.md)
 
 ---
 
-**Ready? Start with [Part 1 →](part1_autoloader/README.md)**
+**Ready? Start with [Part 1 →](part2_sdp/part1_autoloader/README.md)**

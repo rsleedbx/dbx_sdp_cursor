@@ -8,9 +8,10 @@ These modules encapsulate reusable logic that can be:
 """
 
 from .data_generator import generate_orders
-from .autoloader_ingest import ingest_with_autoloader
+from .autoloader_ingest import create_autoloader_stream, ingest_with_autoloader
 
 __all__ = [
     "generate_orders",
+    "create_autoloader_stream",
     "ingest_with_autoloader",
 ]

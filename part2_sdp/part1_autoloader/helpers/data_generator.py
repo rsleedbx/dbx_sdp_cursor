@@ -66,7 +66,7 @@ def generate_orders(
             rows=rows,
             partitions=partitions,
             seedColumnName="id",  # Use id column as seed base
-            seed=seed if seed is not None else -1  # Set random seed for reproducibility
+            randomSeed=seed if seed is not None else -1  # Set random seed for reproducibility
         )
         .withIdOutput()  # Auto-incrementing id column
         

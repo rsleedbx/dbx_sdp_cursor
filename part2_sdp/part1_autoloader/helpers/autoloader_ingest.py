@@ -11,6 +11,63 @@ from typing import Optional
 from pyspark.sql import DataFrame, SparkSession
 
 
+def create_autoloader_stream(
+    spark: SparkSession,
+    source_path: str,
+    checkpoint_path: str,
+    file_format: str = "parquet",
+    schema_evolution: bool = True
+) -> DataFrame:
+    """
+    Create an Autoloader streaming DataFrame (shared between Part 1 and Part 2).
+    
+    This function creates ONLY the readStream part of Autoloader, allowing it to be:
+    - Used directly in DLT pipelines (Part 2) - DLT manages the write
+    - Wrapped by ingest_with_autoloader (Part 1) - adds writeStream for standalone use
+    
+    Args:
+        spark: SparkSession from notebook or DLT
+        source_path: Cloud storage path (Volume, S3, ADLS, GCS)
+                    Example: /Volumes/main/default/landing/orders
+        checkpoint_path: Base checkpoint path (schema stored at {checkpoint_path}_schema)
+                        Example: /Volumes/main/default/checkpoints/orders
+                        → Schema location: /Volumes/main/default/checkpoints/orders_schema
+        file_format: Source file format (parquet, json, csv, avro)
+        schema_evolution: Enable automatic schema evolution
+    
+    Returns:
+        Streaming DataFrame configured with Autoloader
+    
+    Example (DLT - Part 2):
+        >>> @dlt.table(name="orders_bronze")
+        >>> def orders_bronze():
+        ...     return create_autoloader_stream(
+        ...         spark=spark,
+        ...         source_path=config["landing_path"],
+        ...         checkpoint_path=config["checkpoint_path"]
+        ...     )
+    
+    Example (Standalone - Part 1):
+        >>> df = ingest_with_autoloader(...)  # Uses this internally
+    """
+    # Configure Autoloader stream
+    stream_reader = (
+        spark.readStream
+        .format("cloudFiles")
+        .option("cloudFiles.format", file_format)
+        .option("cloudFiles.inferColumnTypes", "true")
+        # Schema location: Where Autoloader stores inferred schema metadata
+        .option("cloudFiles.schemaLocation", f"{checkpoint_path}_schema")
+    )
+    
+    # Enable schema evolution if requested
+    if schema_evolution:
+        stream_reader = stream_reader.option("cloudFiles.schemaEvolutionMode", "addNewColumns")
+    
+    # Load and return the streaming DataFrame
+    return stream_reader.load(source_path)
+
+
 def ingest_with_autoloader(
     spark: SparkSession,
     source_path: str,
@@ -61,22 +118,17 @@ def ingest_with_autoloader(
     print(f"   Format: {file_format}")
     print(f"   Trigger: {trigger_mode}")
     
-    # Configure Autoloader stream
-    df_stream = (
-        spark.readStream
-        .format("cloudFiles")
-        .option("cloudFiles.format", file_format)
-        .option("cloudFiles.schemaLocation", f"{checkpoint_path}/schema")
-        .option("cloudFiles.inferColumnTypes", "true")
-    )
-    
-    # Enable schema evolution if requested
     if schema_evolution:
-        df_stream = df_stream.option("cloudFiles.schemaEvolutionMode", "addNewColumns")
         print("   ✅ Schema evolution enabled (new columns will be added automatically)")
     
-    # Load source data
-    df_stream = df_stream.load(source_path)
+    # Create Autoloader stream using shared helper
+    df_stream = create_autoloader_stream(
+        spark=spark,
+        source_path=source_path,
+        checkpoint_path=checkpoint_path,
+        file_format=file_format,
+        schema_evolution=schema_evolution
+    )
     
     print(f"\n📊 Detected schema:")
     df_stream.printSchema()

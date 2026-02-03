@@ -10,7 +10,7 @@
 
 This repository demonstrates a complete, production-ready pattern for developing Databricks pipelines with AI assistance, including real lessons learned from development.
 
-### 🎯 **[Part 1: Local Development with Databricks Connect](part1_autoloader/README.md)**
+### 🎯 **[Part 1: Local Development with Databricks Connect](part2_sdp/part2_sdp/part1_autoloader/README.md)**
 Learn to develop and debug data pipelines locally with full AI assistance.
 - OAuth setup and Serverless compute
 - Thin notebooks, fat modules pattern
@@ -97,7 +97,7 @@ dbx_sdp_cursor/
 │       ├── 09-serverless-catalog.md
 │       └── 12-data-accumulation-reruns.md
 │
-├── part1_autoloader/               # Part 1: Local development & testing
+├── part2_sdp/part1_autoloader/               # Part 1: Local development & testing
 │   ├── README.md                   # Complete Part 1 guide
 │   ├── orders_pipeline.ipynb       # 15 cells - tests all layers
 │   └── helpers/                    # Shared business logic
@@ -156,7 +156,7 @@ dbx_sdp_cursor/
 
 ```
 dbx_sdp_cursor/
-├── part1_autoloader/          # 🚀 Fast local development
+├── part2_sdp/part1_autoloader/          # 🚀 Fast local development
 │   ├── orders_pipeline.ipynb  # Main notebook (calls helpers)
 │   └── helpers/
 │       ├── data_generator.py      # Generate synthetic data
@@ -232,7 +232,7 @@ cursor .
 - Configure → Select "Serverless" compute
 
 ### 6. Run Part 1 (Local Development)
-Open `part1_autoloader/orders_pipeline.ipynb` and run cells interactively!
+Open `part2_sdp/part1_autoloader/orders_pipeline.ipynb` and run cells interactively!
 
 ### 7. Deploy Part 2 (Production SDP)
 ```bash
@@ -535,7 +535,7 @@ def validate_silver_quality(df: DataFrame) -> dict:
 
 ## 📚 Navigation
 
-- **[Part 1: Local Development →](part1_autoloader/README.md)** - Start here to learn local testing
+- **[Part 1: Local Development →](part2_sdp/part1_autoloader/README.md)** - Start here to learn local testing
 - **[Part 2: Production Deployment →](part2_sdp/README.md)** - Deploy tested logic to DLT
 - **Part 3: You're here!** - Refer back to these patterns as needed
 
@@ -582,7 +582,7 @@ Apache 2.0
 ### For Developers
 
 1. **⚡ [Quick Start (15 min) →](QUICK_START.md)** - Fastest way to get running
-2. **📖 [Part 1: Local Development →](part1_autoloader/README.md)** - Complete testing guide
+2. **📖 [Part 1: Local Development →](part2_sdp/part1_autoloader/README.md)** - Complete testing guide
 3. **🚀 [Part 2: Production Deployment →](part2_sdp/README.md)** - Deploy to DLT
 4. **🏗️ [Part 3: Patterns](#part-3-patterns-for-ai-assisted-development)** - Best practices reference
 5. **🔧 [Part 4: Tips & Tricks →](PART4_TIPS_AND_TRICKS.md)** - Git workflows & notebook editing
@@ -631,7 +631,7 @@ Apache 2.0
 │   └── Recovery techniques
 │
 ├── Part 1: Local Development
-│   └── part1_autoloader/README.md
+│   └── part2_sdp/part1_autoloader/README.md
 │       ├── Complete tutorial
 │       ├── Troubleshooting
 │       └── Best practices

@@ -156,7 +156,7 @@ CREATE VOLUME IF NOT EXISTS main.default.landing;
 
 ## 📚 Next Steps
 
-- **Understand the code**: Read [Part 1 README](part1_autoloader/README.md)
+- **Understand the code**: Read [Part 1 README](part2_sdp/part1_autoloader/README.md)
 - **Learn SDP deployment**: Read [Part 2 README](part2_sdp/README.md)
 - **Complete setup**: See [SETUP.md](SETUP.md) for details
 

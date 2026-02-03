@@ -41,7 +41,7 @@ from databricks.sdk.runtime import spark
 
 from part1_autoloader.helpers.config import get_config
 from part1_autoloader.helpers.data_generator import generate_orders
-from part1_autoloader.helpers.autoloader_ingest import ingest_with_autoloader
+from part1_autoloader.helpers.autoloader_ingest import create_autoloader_stream
 from part1_autoloader.helpers.silver_transformations import apply_silver_transformations
 from part1_autoloader.helpers.gold_aggregations import (
     create_daily_summary,
@@ -55,15 +55,23 @@ from part1_autoloader.helpers.gold_aggregations import (
 # 🎯 KEY INSIGHT: This uses the EXACT SAME configuration as Part 1!
 #    Auto-derives schema from current user, builds all paths.
 #    No manual configuration needed!
+#
+# 🏷️ ENVIRONMENT SUFFIX: Automatically picked from bundle target
+#    - databricks bundle deploy --target dev   → _dev suffix
+#    - databricks bundle deploy --target prod  → _prod suffix
+#    - databricks bundle deploy --target stage → _stage suffix
 
-config = get_config(spark)
+# Get environment suffix from bundle configuration (set in databricks.yml)
+env_suffix = spark.conf.get("env_suffix", "_dev")  # Default to _dev if not set
+
+config = get_config(spark, env_suffix=env_suffix)
 
 # ============================================================================
 # BRONZE LAYER: Raw Ingestion (Reuses Part 1 Logic!)
 # ============================================================================
 
 @dlt.table(
-    name="orders_bronze",
+    name=config["bronze_table_name"],
     comment="Raw orders from landing zone ingested with Autoloader (Unity Catalog managed)",
     table_properties={
         "quality": "bronze",
@@ -104,16 +112,14 @@ def orders_bronze():
     landing_path = config["landing_path"]
     checkpoint_path = config["checkpoint_path"]
     
-    # 🎯 SAME Autoloader pattern from Part 1!
-    return (
-        spark.readStream
-        .format("cloudFiles")
-        .option("cloudFiles.format", "parquet")
-        .option("cloudFiles.inferColumnTypes", "true")
-        .option("cloudFiles.schemaEvolutionMode", "addNewColumns")
-        # Schema location: Where Autoloader stores inferred schema metadata
-        .option("cloudFiles.schemaLocation", f"{checkpoint_path}_schema")
-        .load(landing_path)
+    # 🎯 Use shared Autoloader helper (SAME configuration as Part 1!)
+    # This eliminates code duplication - one place to maintain Autoloader settings
+    return create_autoloader_stream(
+        spark=spark,
+        source_path=landing_path,
+        checkpoint_path=checkpoint_path,
+        file_format="parquet",
+        schema_evolution=True
     )
 
 
@@ -122,7 +128,7 @@ def orders_bronze():
 # ============================================================================
 
 @dlt.table(
-    name="orders_silver",
+    name=config["silver_table_name"],
     comment="Cleaned and validated orders with declarative data quality checks",
     table_properties={
         "quality": "silver",
@@ -171,7 +177,7 @@ def orders_silver():
     ✅ Easy to maintain and evolve
     """
     # Use the SAME transformation function tested in Part 1!
-    return apply_silver_transformations(dlt.read_stream("orders_bronze"))
+    return apply_silver_transformations(dlt.read_stream(config["bronze_table_name"]))
 
 
 # ============================================================================
@@ -179,7 +185,7 @@ def orders_silver():
 # ============================================================================
 
 @dlt.table(
-    name="orders_gold_summary",
+    name=config["gold_summary_table_name"],
     comment="Daily order summary by product and status - optimized for dashboards",
     table_properties={
         "quality": "gold",
@@ -218,11 +224,11 @@ def orders_gold_summary():
     ✅ Single source of truth for aggregation logic
     """
     # Use the SAME aggregation function tested in Part 1!
-    return create_daily_summary(dlt.read("orders_silver"))
+    return create_daily_summary(dlt.read(config["silver_table_name"]))
 
 
 @dlt.table(
-    name="orders_gold_customer_summary",
+    name=config["gold_customer_table_name"],
     comment="Customer-level order summary",
     table_properties={
         "quality": "gold",
@@ -254,7 +260,7 @@ def orders_gold_customer_summary():
     ✅ Single source of truth for customer aggregation logic
     """
     # Use the SAME aggregation function tested in Part 1!
-    return create_customer_summary(dlt.read("orders_silver"))
+    return create_customer_summary(dlt.read(config["silver_table_name"]))
 
 
 # ============================================================================
@@ -262,7 +268,7 @@ def orders_gold_customer_summary():
 # ============================================================================
 
 @dlt.table(
-    name="orders_pipeline_metrics",
+    name=config["metrics_table_name"],
     comment="Pipeline processing metrics and monitoring"
 )
 def orders_pipeline_metrics():
@@ -290,7 +296,7 @@ def orders_pipeline_metrics():
     ✅ Single source of truth for monitoring logic
     """
     # Use the SAME metrics function tested in Part 1!
-    return create_pipeline_metrics(dlt.read("orders_silver"), window_duration="1 hour")
+    return create_pipeline_metrics(dlt.read(config["silver_table_name"]), window_duration="1 hour")
 
 
 # ============================================================================

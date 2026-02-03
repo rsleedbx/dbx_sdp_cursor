@@ -95,7 +95,8 @@ def get_config(
     spark: SparkSession,
     catalog: Optional[str] = None,
     user_email: Optional[str] = None,
-    schema_suffix: str = "dbx_sdp_cursor"
+    schema_suffix: str = "dbx_sdp_cursor",
+    env_suffix: Optional[str] = None
 ) -> Dict[str, str]:
     """
     Get unified configuration for Part 1 and Part 2.
@@ -108,6 +109,8 @@ def get_config(
         catalog: Unity Catalog name (default: "main")
         user_email: User email (default: auto-detect from WorkspaceClient)
         schema_suffix: Schema suffix (default: "dbx_sdp_cursor")
+        env_suffix: Optional environment suffix for table names (e.g., "_dev", "_prod", "_stage", "_local")
+                   Helps avoid conflicts between Part 1 (local) and Part 2 (DLT) tables
     
     Returns:
         dict: Configuration values with keys:
@@ -117,28 +120,35 @@ def get_config(
             - schema_path: Fully qualified schema (catalog.schema)
             - landing_path: Path to landing zone volume
             - checkpoint_path: Path to checkpoint volume
-            - bronze_table: Fully qualified Bronze table name
-            - silver_table: Fully qualified Silver table name
-            - gold_summary_table: Fully qualified Gold summary table name
-            - gold_customer_table: Fully qualified Gold customer table name
-            - metrics_table: Fully qualified metrics table name
+            - bronze_table: Fully qualified Bronze table name (with env_suffix if provided)
+            - silver_table: Fully qualified Silver table name (with env_suffix if provided)
+            - gold_summary_table: Fully qualified Gold summary table name (with env_suffix if provided)
+            - gold_customer_table: Fully qualified Gold customer table name (with env_suffix if provided)
+            - metrics_table: Fully qualified metrics table name (with env_suffix if provided)
     
     Example:
         >>> from helpers.config import get_config
-        >>> config = get_config(spark)
+        >>> # Part 1 (local development)
+        >>> config = get_config(spark, env_suffix="_local")
         >>> print(config["schema_name"])
         robert_lee_dbx_sdp_cursor
         >>> print(config["bronze_table"])
-        main.robert_lee_dbx_sdp_cursor.orders_bronze
+        main.robert_lee_dbx_sdp_cursor.orders_bronze_local
+        
+        >>> # Part 2 (DLT dev environment)
+        >>> config = get_config(spark, env_suffix="_dev")
+        >>> print(config["bronze_table"])
+        main.robert_lee_dbx_sdp_cursor.orders_bronze_dev
     
-    Part 1 Usage (Notebook):
+    Part 1 Usage (Local Notebook):
         ```python
         from helpers.config import get_config
         
-        config = get_config(spark)
+        # Use _local suffix to avoid conflicts with DLT tables
+        config = get_config(spark, env_suffix="_local")
         schema_name = config["schema_name"]
         
-        # Use config values
+        # Tables will be named: orders_bronze_local, orders_silver_local, etc.
         df.write.saveAsTable(config["bronze_table"])
         ```
     
@@ -146,9 +156,11 @@ def get_config(
         ```python
         from part1_autoloader.helpers.config import get_config
         
-        config = get_config(spark)
+        # Use _dev/_prod/_stage suffix based on target
+        config = get_config(spark, env_suffix="_dev")
         
-        @dlt.table(name="orders_bronze")
+        # Tables will be named: orders_bronze_dev, orders_silver_dev, etc.
+        @dlt.table(name="orders_bronze_dev")
         def orders_bronze():
             return spark.readStream.format("cloudFiles") \\
                 .option("cloudFiles.format", "parquet") \\
@@ -173,6 +185,9 @@ def get_config(
     # Derive schema name
     schema_name = get_schema_name(user_email, schema_suffix)
     
+    # Prepare environment suffix for table names
+    table_suffix = env_suffix if env_suffix else ""
+    
     # Build configuration dictionary
     config = {
         # User info
@@ -183,16 +198,26 @@ def get_config(
         "schema_name": schema_name,
         "schema_path": f"{catalog}.{schema_name}",
         
-        # Volume paths
+        # Environment
+        "env_suffix": env_suffix if env_suffix else "",
+        
+        # Volume paths (shared across environments)
         "landing_path": f"/Volumes/{catalog}/{schema_name}/landing/orders",
         "checkpoint_path": f"/Volumes/{catalog}/{schema_name}/checkpoints/orders",
         
-        # Table names (fully qualified)
-        "bronze_table": f"{catalog}.{schema_name}.orders_bronze",
-        "silver_table": f"{catalog}.{schema_name}.orders_silver",
-        "gold_summary_table": f"{catalog}.{schema_name}.orders_gold_summary",
-        "gold_customer_table": f"{catalog}.{schema_name}.orders_gold_customer_summary",
-        "metrics_table": f"{catalog}.{schema_name}.orders_pipeline_metrics",
+        # Table base names (for DLT decorators)
+        "bronze_table_name": f"orders_bronze{table_suffix}",
+        "silver_table_name": f"orders_silver{table_suffix}",
+        "gold_summary_table_name": f"orders_gold_summary{table_suffix}",
+        "gold_customer_table_name": f"orders_gold_customer_summary{table_suffix}",
+        "metrics_table_name": f"orders_pipeline_metrics{table_suffix}",
+        
+        # Table names (fully qualified with optional environment suffix)
+        "bronze_table": f"{catalog}.{schema_name}.orders_bronze{table_suffix}",
+        "silver_table": f"{catalog}.{schema_name}.orders_silver{table_suffix}",
+        "gold_summary_table": f"{catalog}.{schema_name}.orders_gold_summary{table_suffix}",
+        "gold_customer_table": f"{catalog}.{schema_name}.orders_gold_customer_summary{table_suffix}",
+        "metrics_table": f"{catalog}.{schema_name}.orders_pipeline_metrics{table_suffix}",
     }
     
     return config
@@ -303,7 +328,7 @@ def update_bundle_config(
     schema_name: str,
     target: str = "dev",
     bundle_path: Optional[str] = None
-) -> bool:
+) -> None:
     """
     Update Part 2's databricks.yml with the derived schema name.
     
@@ -313,17 +338,18 @@ def update_bundle_config(
     Args:
         schema_name: The derived schema name (e.g., "robert_lee_dbx_sdp_cursor")
         target: The target environment to update (default: "dev")
-        bundle_path: Optional path to databricks.yml (default: ../part2_sdp/databricks.yml)
+        bundle_path: Optional path to databricks.yml (default: ../../databricks.yml)
     
-    Returns:
-        bool: True if successful, False if file not found or error
+    Raises:
+        FileNotFoundError: If databricks.yml is not found at the expected path
+        ValueError: If user_schema field is not found in the target section
+        IOError: If there's an error reading or writing the file
     
     Example:
         >>> from helpers.config import get_config, update_bundle_config
         >>> config = get_config(spark)
         >>> update_bundle_config(config["schema_name"])
         ✅ Auto-configured Part 2 bundle!
-        True
     """
     import re
     from pathlib import Path
@@ -332,17 +358,20 @@ def update_bundle_config(
     if bundle_path:
         yml_path = Path(bundle_path)
     else:
-        # Default: one level up from helpers/, then into part2_sdp/
-        # Works from notebook (part1_autoloader/) or when running this module directly
+        # Default: Navigate up from helpers/ to part2_sdp/databricks.yml
+        # Structure: part2_sdp/part1_autoloader/helpers/config.py
         current_dir = Path(__file__).parent  # helpers/
-        project_root = current_dir.parent    # project root
-        yml_path = project_root / "part2_sdp" / "databricks.yml"
+        part1_dir = current_dir.parent       # part1_autoloader/
+        part2_dir = part1_dir.parent         # part2_sdp/
+        yml_path = part2_dir / "databricks.yml"
     
     # Check if file exists
     if not yml_path.exists():
-        print(f"⚠️  Part 2 bundle config not found at: {yml_path}")
-        print(f"   This is OK if you're only running Part 1!")
-        return False
+        raise FileNotFoundError(
+            f"Part 2 bundle config not found at: {yml_path}\n"
+            f"Expected structure: part2_sdp/databricks.yml\n"
+            f"Current location: {Path(__file__).relative_to(Path.cwd()) if Path.cwd() in Path(__file__).parents else Path(__file__)}"
+        )
     
     try:
         # Read the file
@@ -380,30 +409,31 @@ def update_bundle_config(
                     break
         
         if not updated:
-            print(f"⚠️  Could not find user_schema in target '{target}'")
-            print(f"   Part 2 databricks.yml may need manual update")
-            return False
+            raise ValueError(
+                f"Could not find user_schema in target '{target}' in {yml_path}\n"
+                f"Expected format:\n"
+                f"  targets:\n"
+                f"    {target}:\n"
+                f"      variables:\n"
+                f"        user_schema: \"...\""
+            )
         
         # Write back
         with open(yml_path, 'w') as f:
             f.writelines(lines)
         
         print(f"✅ Auto-configured Part 2 bundle!")
-        print(f"   Updated: {yml_path.relative_to(project_root) if bundle_path is None else yml_path}")
+        print(f"   Updated: {yml_path}")
         print(f"   Target: {target}")
         print(f"   Schema: {schema_name}")
         print()
         print(f"🚀 Part 2 is ready! Next steps:")
-        print(f"   cd part2_sdp")
+        print(f"   cd ..")
         print(f"   databricks bundle deploy --target {target}")
         print(f"   databricks bundle run orders_pipeline --target {target}")
         
-        return True
-        
-    except Exception as e:
-        print(f"⚠️  Error updating Part 2 config: {e}")
-        print(f"   You can manually set user_schema in part2_sdp/databricks.yml")
-        return False
+    except (IOError, OSError) as e:
+        raise IOError(f"Error reading or writing {yml_path}: {e}") from e
 
 
 # Example usage and testing
